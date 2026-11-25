@@ -1321,17 +1321,20 @@ class TestGroceryService(unittest.TestCase):
         for newName in newNames:
             assert mtd.doesExist(newName)
 
+    # The caches that these tests use do not depend on the item.
+    item = GroceryListItem.builder().native().diffcal_table("12345", 1).build()
+
     def test_getCachedWorkspaces_includes_the_data_products(self):
         # The calibration and normalization caches are caches like the others.
         tableCache = self.instance.dataProducts.resolver(Product.DIFFCAL_TABLE, Resolution.NATIVE).cache
-        tableCache.record("table")
-        self.instance.normalizationCache.record("normalization")
+        tableCache.record(self.item, "table")
+        self.instance.normalizationCache.record(self.item, "normalization")
         assert set(self.instance.getCachedWorkspaces()) == {"table", "normalization"}
 
     def test_rebuildCache_includes_the_data_products(self):
         tableCache = self.instance.dataProducts.resolver(Product.DIFFCAL_TABLE, Resolution.NATIVE).cache
-        tableCache.record("not_in_the_ADS")
-        self.instance.normalizationCache.record("not_in_the_ADS_either")
+        tableCache.record(self.item, "not_in_the_ADS")
+        self.instance.normalizationCache.record(self.item, "not_in_the_ADS_either")
         self.instance.rebuildCache()
         assert self.instance.getCachedWorkspaces() == []
 
@@ -1341,8 +1344,8 @@ class TestGroceryService(unittest.TestCase):
         table, normalization = "test_cached_table", "test_cached_normalization"
         for ws in (table, normalization):
             self.create_dumb_workspace(ws)
-        tableCache.record(table)
-        self.instance.normalizationCache.record(normalization)
+        tableCache.record(self.item, table)
+        self.instance.normalizationCache.record(self.item, normalization)
         self.instance.clearADS(exclude=self.exclude)
         assert mtd.doesExist(table)
         assert mtd.doesExist(normalization)
