@@ -97,6 +97,9 @@ dataSources:
   normalization:
     native: [normalizationVersion]
     lite: [normalizationVersion]
+  grouping:
+    native: [groupingFile]
+    lite: [groupingFile]
 
 liveData:
   enabled: true
