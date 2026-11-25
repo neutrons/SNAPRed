@@ -6,7 +6,7 @@ from mantid.simpleapi import CreateEmptyTableWorkspace, CreateSingleValuedWorksp
 from util.Config_helpers import Config_override
 
 from snapred.backend.dao.ingredients.GroceryListItem import GroceryListItem
-from snapred.backend.data.source.DataCache import ResidentDataCache, SingleEntryDataCache
+from snapred.backend.data.source.DataCache import DataCache, ResidentDataCache, SingleEntryDataCache
 from snapred.backend.data.source.DataResolver import DataResolver
 from snapred.backend.data.source.DataSourceKind import DataSourceKind
 from snapred.backend.data.source.DataSourceRegistry import DataSourceRegistry
@@ -243,11 +243,13 @@ def test_resident_cache_policy():
     ops.workspaceDoesExist.return_value = True
     cache = ResidentDataCache(ops)
     # A resident workspace is reused, whether or not it was loaded through the cache:
-    assert cache.contains("ws")
-    cache.beforeLoad("ws")
+    assert cache.lookup(item(), "ws") == ("ws", True)
+    ops.workspaceDoesExist.return_value = False
+    assert cache.lookup(item(), "ws") == ("ws", False)
+    cache.beforeLoad(item(), "ws")
     assert cache.cachedWorkspaces() == []
     # but only those that were loaded are its cached workspaces.
-    cache.record("ws")
+    cache.record(item(), "ws")
     assert cache.cachedWorkspaces() == ["ws"]
     ops.deleteWorkspaceUnconditional.assert_not_called()
 
@@ -255,8 +257,8 @@ def test_resident_cache_policy():
 def test_resident_cache_discard_and_rebuild():
     ops = mock.Mock()
     cache = ResidentDataCache(ops)
-    cache.record("ws_1")
-    cache.record("ws_2")
+    cache.record(item(), "ws_1")
+    cache.record(item(), "ws_2")
     cache.discard("ws_1")
     ops.deleteWorkspaceUnconditional.assert_called_once_with("ws_1")
     assert cache.cachedWorkspaces() == ["ws_2"]
@@ -268,16 +270,58 @@ def test_resident_cache_discard_and_rebuild():
 def test_single_entry_cache_discard_and_rebuild():
     ops = mock.Mock()
     cache = SingleEntryDataCache(ops)
-    cache.record("ws")
+    cache.record(item(), "ws")
     with pytest.raises(RuntimeError, match=r"holds 'ws': it cannot also hold 'ws_other'"):
-        cache.record("ws_other")
+        cache.record(item(), "ws_other")
     ops.workspaceDoesExist.return_value = True
     cache.rebuild()
     assert cache.cachedWorkspaces() == ["ws"]
     ops.workspaceDoesExist.return_value = False
     cache.rebuild()
     assert cache.cachedWorkspaces() == []
-    cache.record("ws")
+    cache.record(item(), "ws")
     cache.discard("ws")
     ops.deleteWorkspaceUnconditional.assert_called_once_with("ws")
-    assert cache.cachedWorkspaces() == []
+
+
+class RenamingCache(DataCache):
+    """A cache that names the data of every item as one workspace: as a cache keyed by more than the name."""
+
+    def __init__(self, ops, name):
+        self.ops = ops
+        self.name = name
+        self.recorded = []
+
+    def lookup(self, item, proposedName):  # noqa: ARG002
+        return self.name, self.ops.workspaceDoesExist(self.name)
+
+    def record(self, item, workspace):
+        self.recorded.append((item.runNumber, workspace))
+
+    def discard(self, workspace):
+        self.ops.deleteWorkspaceUnconditional(workspace)
+
+    def rebuild(self):
+        pass
+
+    def cachedWorkspaces(self):
+        return [workspace for _, workspace in self.recorded]
+
+
+def test_cache_decides_the_name(workspaceOps, resolver):
+    ops, created = workspaceOps
+    created.append("ws_cached_name")
+    source = FakeSource(K.CALIBRATION_VERSION, "ws_source_name")
+    cache = RenamingCache(ops, "ws_cached_name")
+    r = resolver([source], ["calibrationVersion"], cache=cache)
+    # The source loads under the name that the cache decided.
+    data = r.resolve(item())
+    assert data.workspace == "ws_cached_name"
+    assert mtd.doesExist("ws_cached_name")
+    assert not mtd.doesExist("ws_source_name")
+    assert cache.recorded == [(item().runNumber, "ws_cached_name")]
+    # Then it is reused.
+    data = r.resolve(item())
+    assert data.workspace == "ws_cached_name"
+    assert data.loader == "cached"
+    assert len(cache.recorded) == 1
