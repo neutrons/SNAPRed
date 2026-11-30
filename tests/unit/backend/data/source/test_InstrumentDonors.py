@@ -19,11 +19,11 @@ STATE_ID = "0123456789abcdef"
 
 @pytest.fixture
 def donors():
-    workspaces = WorkspaceOperations(MantidSnapper(None, "Utensils"))
-    cache = NeutronDataCache(workspaces)
+    workspaceOps = WorkspaceOperations(MantidSnapper(None, "Utensils"))
+    cache = NeutronDataCache(workspaceOps)
     dataService = mock.Mock()
     dataService.generateStateId.return_value = (STATE_ID, DAOFactory.real_detector_state)
-    instance = InstrumentDonors(dataService, workspaces, cache)
+    instance = InstrumentDonors(dataService, workspaceOps, cache)
     yield instance
     for ws in [
         *instance.cachedWorkspaces(),

@@ -20,9 +20,9 @@ class InstrumentDonors:
     run's detector state.
     """
 
-    def __init__(self, dataService, workspaces: WorkspaceOperations, neutronDataCache: NeutronDataCache):
+    def __init__(self, dataService, workspaceOps: WorkspaceOperations, neutronDataCache: NeutronDataCache):
         self.dataService = dataService
-        self.workspaces = workspaces
+        self.workspaceOps = workspaceOps
         self.neutronDataCache = neutronDataCache
 
         # (stateId, useLiteMode) -> <workspace name>
@@ -30,7 +30,7 @@ class InstrumentDonors:
 
     @property
     def mantidSnapper(self):
-        return self.workspaces.mantidSnapper
+        return self.workspaceOps.mantidSnapper
 
     def updateFromADS(self, runNumber: str, useLiteMode: bool, key: InstrumentKey):
         """
@@ -39,11 +39,11 @@ class InstrumentDonors:
         The workspace in the cache may be either a neutron-data workspace or an empty-instrument workspace.
         """
         workspace = self.neutronDataCache.rawWorkspace(runNumber, useLiteMode)
-        if self.workspaces.workspaceDoesExist(workspace) and self.loadedInstruments.get(key) is None:
+        if self.workspaceOps.workspaceDoesExist(workspace) and self.loadedInstruments.get(key) is None:
             self.loadedInstruments[key] = workspace
         elif self.loadedInstruments.get(key) is not None:
             workspace = self.loadedInstruments.get(key)
-            if not self.workspaces.workspaceDoesExist(workspace):
+            if not self.workspaceOps.workspaceDoesExist(workspace):
                 del self.loadedInstruments[key]
 
     def rebuild(self):
@@ -54,7 +54,7 @@ class InstrumentDonors:
         that is done by `updateFromADS`, at each call to `fetch`.
         """
         for key, workspace in self.loadedInstruments.copy().items():
-            if not self.workspaces.workspaceDoesExist(workspace):
+            if not self.workspaceOps.workspaceDoesExist(workspace):
                 del self.loadedInstruments[key]
 
     def cachedWorkspaces(self) -> List[WorkspaceName]:
