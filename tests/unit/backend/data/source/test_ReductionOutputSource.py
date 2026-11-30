@@ -28,7 +28,7 @@ def item(useLiteMode=False, **kwargs) -> GroceryListItem:
 
 def source(grocer=None, donors=None) -> ReductionOutputSource:
     dataService = mock.Mock()
-    dataService._constructReductionDataPath.side_effect = lambda runNumber, useLiteMode, timestamp: Path(
+    dataService.reductionDataPath.side_effect = lambda runNumber, useLiteMode, timestamp: Path(
         f"/reduction/{runNumber}/{'lite' if useLiteMode else 'native'}/{timestamp}"
     )
     if grocer is None:
