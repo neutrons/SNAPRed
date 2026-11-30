@@ -111,8 +111,14 @@ class CalibrationWorkspaceSource(NamedDataSource):
         return self._sourced(workspace, data["loader"])
 
 
-class CalibrationRecordSource(CalibrationWorkspaceSource):
-    """The table, or the mask, of the calibration version that the item names, from its calibration record."""
+class CalibrationVersionSource(CalibrationWorkspaceSource):
+    """
+    The table, or the mask, of the calibration version that the item names, from that version's directory.
+
+    The item's version, or the latest version that applies to its run, is found by the calibration indexer.
+    The version's calibration record, read by the indexer, gives the names of the table and the mask, and so
+    the name of their file.  The record itself is not a product of this source.
+    """
 
     def __init__(self, product: Product, resolution: Resolution, dataService, grocer, workspaces, instrumentDonors):
         super().__init__(product, resolution, grocer, workspaces, instrumentDonors)
@@ -120,7 +126,7 @@ class CalibrationRecordSource(CalibrationWorkspaceSource):
 
     @property
     def kind(self) -> DataSourceKind:
-        return DataSourceKind.CALIBRATION_RECORD
+        return DataSourceKind.CALIBRATION_VERSION
 
     def available(self, item: GroceryListItem) -> bool:  # noqa: ARG002
         # A missing record is reported by the lookup.
@@ -170,7 +176,7 @@ class CalibrationFileSource(CalibrationWorkspaceSource):
     """
     The table, or the mask, from the calibration file that the item names (`diffCalFilePath`).
 
-    It is exclusive: when the item names a file, no calibration record is used.  The table is named for the
+    It is exclusive: when the item names a file, no calibration version is used.  The table is named for the
     file, and the mask for the table.
     """
 

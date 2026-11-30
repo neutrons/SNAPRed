@@ -28,8 +28,8 @@ def test_registries(resolution):
     for product in (Product.DIFFCAL_TABLE, Product.DIFFCAL_MASK):
         registry = s.registries[(product, resolution)]
         assert (registry.product, registry.resolution) == (product, resolution)
-        assert set(registry.sources) == {K.CALIBRATION_FILE, K.CALIBRATION_RECORD}
-    assert set(s.registries[(Product.NORMALIZATION, resolution)].sources) == {K.NORMALIZATION_RECORD}
+        assert set(registry.sources) == {K.CALIBRATION_FILE, K.CALIBRATION_VERSION}
+    assert set(s.registries[(Product.NORMALIZATION, resolution)].sources) == {K.NORMALIZATION_VERSION}
 
 
 def test_normalization_cache_is_single_entry():

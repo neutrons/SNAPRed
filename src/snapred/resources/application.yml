@@ -89,14 +89,14 @@ dataSources:
     native: [registered, nexusFile, live]
     lite: [liteFile, liteConversion]
   diffcalTable:
-    native: [calibrationFile, calibrationRecord]
-    lite: [calibrationFile, calibrationRecord]
+    native: [calibrationFile, calibrationVersion]
+    lite: [calibrationFile, calibrationVersion]
   diffcalMask:
-    native: [calibrationFile, calibrationRecord]
-    lite: [calibrationFile, calibrationRecord]
+    native: [calibrationFile, calibrationVersion]
+    lite: [calibrationFile, calibrationVersion]
   normalization:
-    native: [normalizationRecord]
-    lite: [normalizationRecord]
+    native: [normalizationVersion]
+    lite: [normalizationVersion]
 
 liveData:
   enabled: true

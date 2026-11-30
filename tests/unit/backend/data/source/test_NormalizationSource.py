@@ -6,7 +6,7 @@ import pytest
 
 from snapred.backend.dao.ingredients.GroceryListItem import GroceryListItem
 from snapred.backend.data.source.DataSourceKind import DataSourceKind
-from snapred.backend.data.source.NormalizationSource import NormalizationRecordSource
+from snapred.backend.data.source.NormalizationSource import NormalizationVersionSource
 from snapred.backend.data.source.Product import Product
 from snapred.backend.data.source.Resolution import Resolution
 from snapred.meta.Config import Config
@@ -37,7 +37,7 @@ def source(rec=SimpleNamespace(runNumber=NORMCAL_RUN)):
     dataService.normalizationIndexer.return_value = indexer
     grocer = mock.Mock()
     grocer.executeRecipe.return_value = {"result": True, "loader": "LoadNexusProcessed"}
-    return NormalizationRecordSource(Resolution.LITE, dataService, grocer), dataService, grocer
+    return NormalizationVersionSource(Resolution.LITE, dataService, grocer), dataService, grocer
 
 
 def name(hidden):
@@ -46,7 +46,7 @@ def name(hidden):
 
 def test_kind():
     src, _, _ = source()
-    assert src.kind == DataSourceKind.NORMALIZATION_RECORD
+    assert src.kind == DataSourceKind.NORMALIZATION_VERSION
     assert src.product == Product.NORMALIZATION
     assert src.provides == Resolution.LITE
     assert src.available(item())
@@ -75,4 +75,4 @@ def test_load(hidden):
         filename=str(expected), workspace=name(hidden), loader="LoadNexusProcessed"
     )
     assert data.workspace == name(hidden)
-    assert data.provenance == [DataSourceKind.NORMALIZATION_RECORD]
+    assert data.provenance == [DataSourceKind.NORMALIZATION_VERSION]

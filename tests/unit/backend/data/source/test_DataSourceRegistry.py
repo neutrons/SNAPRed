@@ -79,7 +79,7 @@ def test_source_of_another_product_is_rejected():
 
 
 def test_order_is_configured_per_product():
-    source = FakeSource(K.NORMALIZATION_RECORD, Resolution.LITE)
+    source = FakeSource(K.NORMALIZATION_VERSION, Resolution.LITE)
     source.product = Product.NORMALIZATION
     registry = DataSourceRegistry(Resolution.LITE, [source], product=Product.NORMALIZATION)
     assert registry.product == Product.NORMALIZATION

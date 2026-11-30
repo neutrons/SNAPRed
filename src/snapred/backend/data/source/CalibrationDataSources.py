@@ -1,12 +1,12 @@
 from typing import Dict, Optional, Tuple
 
 from snapred.backend.dao.ingredients import GroceryListItem
-from snapred.backend.data.source.CalibrationSources import CalibrationFileSource, CalibrationRecordSource
+from snapred.backend.data.source.CalibrationSources import CalibrationFileSource, CalibrationVersionSource
 from snapred.backend.data.source.DataCache import ResidentDataCache, SingleEntryDataCache
 from snapred.backend.data.source.DataResolver import DataResolver
 from snapred.backend.data.source.DataSourceRegistry import DataSourceRegistry
 from snapred.backend.data.source.InstrumentDonors import InstrumentDonors
-from snapred.backend.data.source.NormalizationSource import NormalizationRecordSource
+from snapred.backend.data.source.NormalizationSource import NormalizationVersionSource
 from snapred.backend.data.source.Product import Product
 from snapred.backend.data.source.Resolution import Resolution
 from snapred.backend.data.source.SourcedData import SourcedData
@@ -29,7 +29,7 @@ class CalibrationDataSources:
         def calibrationSources(product: Product, resolution: Resolution):
             return [
                 CalibrationFileSource(product, resolution, grocer, workspaces, instrumentDonors),
-                CalibrationRecordSource(product, resolution, dataService, grocer, workspaces, instrumentDonors),
+                CalibrationVersionSource(product, resolution, dataService, grocer, workspaces, instrumentDonors),
             ]
 
         self.registries: Dict[Tuple[Product, Resolution], DataSourceRegistry] = {}
@@ -40,7 +40,7 @@ class CalibrationDataSources:
                 (Product.DIFFCAL_MASK, calibrationSources(Product.DIFFCAL_MASK, resolution), resident),
                 (
                     Product.NORMALIZATION,
-                    [NormalizationRecordSource(resolution, dataService, grocer)],
+                    [NormalizationVersionSource(resolution, dataService, grocer)],
                     self.normalizationCache,
                 ),
             ):

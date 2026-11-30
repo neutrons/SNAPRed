@@ -12,9 +12,12 @@ from snapred.meta.mantid.WorkspaceNameGenerator import WorkspaceName
 from snapred.meta.mantid.WorkspaceNameGenerator import WorkspaceNameGenerator as wng
 
 
-class NormalizationRecordSource(NamedDataSource):
+class NormalizationVersionSource(NamedDataSource):
     """
-    The normalization of the version that the item names, from its normalization record.
+    The normalization of the version that the item names, from that version's directory.
+
+    The version's normalization record, read by the normalization indexer, gives the run number that the
+    workspace, and so its file, is named for.  The record itself is not a product of this source.
 
     Native and lite mode share this implementation: the resolution only selects which file is found.
     The processing of the loaded data is a separate step, which is not part of the source.
@@ -27,7 +30,7 @@ class NormalizationRecordSource(NamedDataSource):
 
     @property
     def kind(self) -> DataSourceKind:
-        return DataSourceKind.NORMALIZATION_RECORD
+        return DataSourceKind.NORMALIZATION_VERSION
 
     def available(self, item: GroceryListItem) -> bool:  # noqa: ARG002
         # A missing record is reported by the lookup.

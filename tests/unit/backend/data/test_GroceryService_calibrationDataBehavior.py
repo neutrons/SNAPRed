@@ -253,7 +253,7 @@ class TestDiffCalMask:
         workspace = harness.fetch(harness.item("diffcal_mask", diffCalVersion=VERSION))
         assert workspace == maskName()
         assert isinstance(mtd[workspace], MaskWorkspace)
-        assert dataSource(workspace) == "calibrationRecord"
+        assert dataSource(workspace) == "calibrationVersion"
         # Only the mask is loaded.
         assert calibrationWorkspaces() == {maskName()}
 
@@ -284,7 +284,7 @@ class TestNormalization:
         harness.addNormalization(useLiteMode)
         workspace = harness.fetch(harness.item("normalization", useLiteMode, normCalVersion=VERSION))
         assert workspace == normalizationName()
-        assert dataSource(workspace) == "normalizationRecord"
+        assert dataSource(workspace) == "normalizationVersion"
         # The normalization data is processed: its events are cropped to the instrument's TOF bounds.
         bounds = DAOFactory.calibrationParameters().instrumentState.particleBounds.tof
         assert mtd[workspace].getTofMin() >= bounds.minimum

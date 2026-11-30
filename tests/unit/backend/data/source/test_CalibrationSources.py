@@ -12,7 +12,7 @@ from snapred.backend.dao.indexing.Versioning import VERSION_START, VersionState
 from snapred.backend.dao.ingredients.GroceryListItem import GroceryListItem
 from snapred.backend.data.source.CalibrationSources import (
     CalibrationFileSource,
-    CalibrationRecordSource,
+    CalibrationVersionSource,
     diffCalTableExtension,
     diffCalTableName,
     validateCalibrationTable,
@@ -56,7 +56,7 @@ def recordSource(product, rec=None, tmp_path=Path("/calib")):
     grocer.executeRecipe.return_value = {"result": True, "loader": "LoadCalibrationWorkspaces"}
     donors = mock.Mock()
     donors.fetch.return_value = "donor"
-    source = CalibrationRecordSource(product, Resolution.NATIVE, dataService, grocer, mock.Mock(), donors)
+    source = CalibrationVersionSource(product, Resolution.NATIVE, dataService, grocer, mock.Mock(), donors)
     return source, indexer, grocer
 
 
@@ -79,7 +79,7 @@ def test_only_calibration_products():
 @pytest.mark.parametrize(("product", "name"), [(Product.DIFFCAL_TABLE, TABLE), (Product.DIFFCAL_MASK, MASK)])
 def test_record_outputName(product, name):
     source, indexer, _ = recordSource(product, record())
-    assert source.kind == DataSourceKind.CALIBRATION_RECORD
+    assert source.kind == DataSourceKind.CALIBRATION_VERSION
     assert source.product == product
     assert source.available(item())
     assert not source.exclusiveFor(item())
@@ -133,7 +133,7 @@ def test_record_load_requests_its_one_output(product, workspace, loaderArgs):
         loaderArgs=json.dumps(loaderArgs),
     )
     assert data.workspace == output
-    assert data.provenance == [DataSourceKind.CALIBRATION_RECORD]
+    assert data.provenance == [DataSourceKind.CALIBRATION_VERSION]
     assert validate.called == (product == Product.DIFFCAL_TABLE)
 
 

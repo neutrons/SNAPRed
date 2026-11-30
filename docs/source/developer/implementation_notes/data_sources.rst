@@ -183,8 +183,8 @@ The order is set in ``application.yml``:
         native: [registered, nexusFile, live]
         lite: [liteFile, liteConversion]
       diffcalTable:
-        native: [calibrationFile, calibrationRecord]
-        lite: [calibrationFile, calibrationRecord]
+        native: [calibrationFile, calibrationVersion]
+        lite: [calibrationFile, calibrationVersion]
       ...
 
 Cache
@@ -237,12 +237,16 @@ resolution.  ``GroceryService`` holds it as ``calibrationData``.
 product                sources                                    cache
 =====================  =========================================  =================================
 diffCal table          ``calibrationFile`` (exclusive),            resident in the ADS, by name
-                       ``calibrationRecord``
+                       ``calibrationVersion``
 diffCal mask           ``calibrationFile`` (exclusive),            resident in the ADS, by name
-                       ``calibrationRecord``
-normalization          ``normalizationRecord``                    one entry: the last one loaded
+                       ``calibrationVersion``
+normalization          ``normalizationVersion``                    one entry: the last one loaded
 =====================  =========================================  =================================
 
+* **Source kinds name where the file is:** ``calibrationVersion`` and ``normalizationVersion`` load the
+  file in the directory of a calibration or normalization version, which the indexer finds.  The
+  version's record is read, through the indexer, only for the names of its workspaces: a record is not
+  a product, and no source loads one.
 * **Named sources:** where the name of the workspace depends on where the data comes from (the calibration
   record, or the file that ``item.diffCalFilePath`` names), the source names it.  So the generic
   ``DataResolver`` chooses the source first, asks it for the name, and then checks the cache: the reverse
