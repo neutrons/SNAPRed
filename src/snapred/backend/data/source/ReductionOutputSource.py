@@ -48,9 +48,7 @@ class ReductionOutputSource(NamedDataSource):
         return reductionPixelMaskName(item.runNumber, item.timestamp)
 
     def filename(self, item: GroceryListItem) -> str:
-        reductionDataPath = self.dataService._constructReductionDataPath(
-            item.runNumber, item.useLiteMode, item.timestamp
-        )
+        reductionDataPath = self.dataService.reductionDataPath(item.runNumber, item.useLiteMode, item.timestamp)
         return str(Path(reductionDataPath) / (self.outputName(item) + diffCalTableExtension()))
 
     def load(self, item: GroceryListItem, outputWorkspace: WorkspaceName) -> SourcedData:
