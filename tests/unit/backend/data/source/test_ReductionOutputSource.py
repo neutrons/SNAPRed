@@ -8,9 +8,9 @@ from snapred.backend.dao.ingredients.GroceryListItem import GroceryListItem
 from snapred.backend.data.source.CalibrationSources import diffCalTableExtension
 from snapred.backend.data.source.DataSourceKind import DataSourceKind
 from snapred.backend.data.source.Product import Product
-from snapred.backend.data.source.ReductionPixelMaskSource import (
+from snapred.backend.data.source.ReductionOutputSource import (
     LOADER,
-    ReductionPixelMaskSource,
+    ReductionOutputSource,
     reductionPixelMaskName,
 )
 from snapred.backend.data.source.Resolution import Resolution
@@ -25,7 +25,7 @@ def item(useLiteMode=False, **kwargs) -> GroceryListItem:
     )
 
 
-def source(grocer=None, donors=None) -> ReductionPixelMaskSource:
+def source(grocer=None, donors=None) -> ReductionOutputSource:
     dataService = mock.Mock()
     dataService._constructReductionDataPath.side_effect = lambda runNumber, useLiteMode, timestamp: Path(
         f"/reduction/{runNumber}/{'lite' if useLiteMode else 'native'}/{timestamp}"
@@ -37,7 +37,7 @@ def source(grocer=None, donors=None) -> ReductionPixelMaskSource:
             "loader": LOADER,
             "workspace": kwargs["workspace"],
         }
-    return ReductionPixelMaskSource(Resolution.NATIVE, dataService, grocer, donors or mock.Mock())
+    return ReductionOutputSource(Resolution.NATIVE, dataService, grocer, donors or mock.Mock())
 
 
 def test_name():
@@ -47,7 +47,7 @@ def test_name():
 
 def test_kind():
     s = source()
-    assert s.kind == DataSourceKind.REDUCTION_RECORD
+    assert s.kind == DataSourceKind.REDUCTION_OUTPUT
     assert s.product == Product.REDUCTION_PIXEL_MASK
     assert s.available(item())
     assert not s.exclusiveFor(item())
@@ -81,7 +81,7 @@ def test_load_only_the_mask():
         instrumentSource="donor",
         loaderArgs=json.dumps({"MaskWorkspace": "mask"}),
     )
-    assert (data.workspace, data.loader, data.provenance) == ("mask", LOADER, [DataSourceKind.REDUCTION_RECORD])
+    assert (data.workspace, data.loader, data.provenance) == ("mask", LOADER, [DataSourceKind.REDUCTION_OUTPUT])
 
 
 def test_load_with_the_item_instrument():

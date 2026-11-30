@@ -197,9 +197,9 @@ class RenamingCache(DataCache):
 def test_cache_decides_the_name(workspaces, resolver):
     ops, created = workspaces
     created.append("ws_cached_name")
-    source = FakeSource(K.CALIBRATION_RECORD, "ws_source_name")
+    source = FakeSource(K.CALIBRATION_VERSION, "ws_source_name")
     cache = RenamingCache(ops, "ws_cached_name")
-    r = resolver([source], ["calibrationRecord"], cache=cache)
+    r = resolver([source], ["calibrationVersion"], cache=cache)
     # The source loads under the name that the cache decided.
     data = r.resolve(item())
     assert data.workspace == "ws_cached_name"
