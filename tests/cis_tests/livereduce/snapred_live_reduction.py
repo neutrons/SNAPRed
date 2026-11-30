@@ -8,6 +8,9 @@ endpoint.  SNAPRed does not know where the data came from: it only finds the reg
 Live data without a run number (its 'run_number' log is missing, or 0: between runs, or before a run has
 been set up) is registered under `ReservedRunNumber.LIVE`.
 
+The registration is removed at the end of each update, through the ``workspace/unregisterNeutronData``
+endpoint, whether or not the reduction succeeds: a registration never outlives the update that made it.
+
 The checks are logged (to stdout, and by livereduce to 'livereduce.log') as ``OK``/``FAIL`` lines, then one
 summary line per update: ``ALL OK`` or ``FAIL: <n> check(s) failed``.  Nothing is saved.
 
@@ -25,7 +28,7 @@ import psutil
 from mantid.simpleapi import DeleteWorkspace, mtd
 
 from snapred.backend.api.InterfaceController import InterfaceController
-from snapred.backend.dao.request import RegisterNeutronDataRequest
+from snapred.backend.dao.request import RegisterNeutronDataRequest, UnregisterNeutronDataRequest
 from snapred.backend.dao.request.ReductionRequest import ReductionRequest
 from snapred.backend.dao.SNAPRequest import SNAPRequest
 from snapred.backend.dao.SNAPResponse import ResponseCode
@@ -148,48 +151,55 @@ def _reduceAccumulation(accumulation: str, useLiteMode: bool, report: Callable[[
     )
     check("registration succeeds", response.code == ResponseCode.OK)
 
-    # As the GUI does, before each reduction.
-    timestamp = InterfaceController().executeRequest(SNAPRequest(path="reduction/getUniqueTimestamp")).data
-    response = _request(
-        "reduction/", ReductionRequest(runNumber=runNumber, useLiteMode=useLiteMode, timestamp=timestamp)
-    )
-    check(f"reduction succeeds ({response.code}: {response.message or ''})", response.code == ResponseCode.OK)
-
-    # The reduction leaves its combined pixel mask in the ADS (there would be one per update), and its input
-    #   workspace (as large as the accumulation workspace, in lite mode).  The input workspace has been cropped
-    #   and converted in place: `GroceryService.fetchWorkspace` would reuse it, for a run reduced from its file.
-    leftovers = [
-        wng.reductionPixelMask().runNumber(runNumber).timestamp(timestamp).build(),
-        wng.run().runNumber(runNumber).lite(wng.Lite.fromLiteMode(useLiteMode)).build(),
-    ]
-    if response.code == ResponseCode.OK:
-        record = response.data.record
-        used = {
-            name: (str(r.runNumber), int(r.version)) if r is not None else None
-            for name, r in (("calibration", record.calibration), ("normalization", record.normalization))
-        }
-        fingerprint = _fingerprint(record.pixelGroupingParameters)
-        PIXEL_GROUPING.append(fingerprint)
-        report(
-            f"calibration {used['calibration']}, normalization {used['normalization']} (run number, version);"
-            f" pixel grouping {fingerprint}"
+    try:
+        # As the GUI does, before each reduction.
+        timestamp = InterfaceController().executeRequest(SNAPRequest(path="reduction/getUniqueTimestamp")).data
+        response = _request(
+            "reduction/", ReductionRequest(runNumber=runNumber, useLiteMode=useLiteMode, timestamp=timestamp)
         )
-        if EXPECTED is not None:
-            for name, expectedRecord in EXPECTED.items():
-                check(f"the {name} is {expectedRecord} (it is {used[name]})", used[name] == expectedRecord)
-        outputs = record.workspaceNames
-        check("reduction has output workspaces", len(outputs) > 0)
-        expected = "registered>liteConversion" if useLiteMode else "registered"
-        for workspace in outputs:
-            if mtd.doesExist(workspace) and hasattr(mtd[workspace], "getRun"):
-                check(f"'{workspace}' comes from the registered data", _log(workspace, dataSourceLog) == expected)
-        leftovers += [*outputs, response.data.unfocusedData]
-    for workspace in leftovers:
-        if workspace and mtd.doesExist(workspace):
-            DeleteWorkspace(workspace)
+        check(f"reduction succeeds ({response.code}: {response.message or ''})", response.code == ResponseCode.OK)
 
-    check("the accumulation workspace still exists", mtd.doesExist(accumulation))
-    check("the accumulation workspace has no dataSource tag", _log(accumulation, dataSourceLog) is None)
-    check("the accumulation workspace has the same events", mtd[accumulation].getNumberEvents() == eventCount)
+        # The reduction leaves its combined pixel mask in the ADS (there would be one per update), and its input
+        #   workspace (as large as the accumulation workspace, in lite mode).  The input workspace has been cropped
+        #   and converted in place: `GroceryService.fetchWorkspace` would reuse it, for a run reduced from its file.
+        leftovers = [
+            wng.reductionPixelMask().runNumber(runNumber).timestamp(timestamp).build(),
+            wng.run().runNumber(runNumber).lite(wng.Lite.fromLiteMode(useLiteMode)).build(),
+        ]
+        if response.code == ResponseCode.OK:
+            record = response.data.record
+            used = {
+                name: (str(r.runNumber), int(r.version)) if r is not None else None
+                for name, r in (("calibration", record.calibration), ("normalization", record.normalization))
+            }
+            fingerprint = _fingerprint(record.pixelGroupingParameters)
+            PIXEL_GROUPING.append(fingerprint)
+            report(
+                f"calibration {used['calibration']}, normalization {used['normalization']} (run number, version);"
+                f" pixel grouping {fingerprint}"
+            )
+            if EXPECTED is not None:
+                for name, expectedRecord in EXPECTED.items():
+                    check(f"the {name} is {expectedRecord} (it is {used[name]})", used[name] == expectedRecord)
+            outputs = record.workspaceNames
+            check("reduction has output workspaces", len(outputs) > 0)
+            expected = "registered>liteConversion" if useLiteMode else "registered"
+            for workspace in outputs:
+                if mtd.doesExist(workspace) and hasattr(mtd[workspace], "getRun"):
+                    check(f"'{workspace}' comes from the registered data", _log(workspace, dataSourceLog) == expected)
+            leftovers += [*outputs, response.data.unfocusedData]
+        for workspace in leftovers:
+            if workspace and mtd.doesExist(workspace):
+                DeleteWorkspace(workspace)
+
+        check("the accumulation workspace still exists", mtd.doesExist(accumulation))
+        check("the accumulation workspace has no dataSource tag", _log(accumulation, dataSourceLog) is None)
+        check("the accumulation workspace has the same events", mtd[accumulation].getNumberEvents() == eventCount)
+    finally:
+        # Remove the registration, even if the reduction failed.  The accumulation workspace is not deleted:
+        #   livereduce owns it.
+        response = _request("workspace/unregisterNeutronData", UnregisterNeutronDataRequest(runNumber=runNumber))
+        check("removing the registration succeeds", response.code == ResponseCode.OK)
+
     report(check.summary())
     return not check.failures
