@@ -12,6 +12,7 @@ is loaded.  These tests do not depend on any private attribute or method of `Gro
 internal structure can be changed without changing them.
 """
 
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -34,6 +35,7 @@ from util.WhateversInTheFridge import WhateversInTheFridge
 import snapred.backend.recipe.algorithm  # noqa: F401
 from snapred.backend.dao.ingredients.GroceryListItem import GroceryListItem
 from snapred.backend.data.GroceryService import GroceryService
+from snapred.backend.data.LocalDataService import LocalDataService
 from snapred.meta.Config import Config, Resource
 from snapred.meta.mantid.WorkspaceNameGenerator import WorkspaceNameGenerator as wng
 from snapred.meta.mantid.WorkspaceNameGenerator import WorkspaceType
@@ -117,10 +119,15 @@ class Harness:
         self.service = GroceryService(dataService=fridge)
         # One state only: the state is not used.
         monkeypatch.setattr(
-            fridge, "calibrationIndexer", lambda useLiteMode, **_: self._indexer("diffraction", useLiteMode)
+            fridge, "calibrationIndexer", lambda useLiteMode, *_, **__: self._indexer("diffraction", useLiteMode)
         )
         monkeypatch.setattr(
             fridge, "normalizationIndexer", lambda useLiteMode, *_: self._indexer("normalization", useLiteMode)
+        )
+        # `WhateversInTheFridge` fakes the record reads: the fetches read the records of the indexers above.
+        monkeypatch.setattr(fridge, "readCalibrationRecord", partial(LocalDataService.readCalibrationRecord, fridge))
+        monkeypatch.setattr(
+            fridge, "readNormalizationRecord", partial(LocalDataService.readNormalizationRecord, fridge)
         )
         instrumentState = DAOFactory.calibrationParameters().instrumentState
         monkeypatch.setattr(fridge, "generateInstrumentState", lambda _runNumber: instrumentState)

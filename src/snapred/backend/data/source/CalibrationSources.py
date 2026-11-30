@@ -115,8 +115,8 @@ class CalibrationVersionSource(CalibrationWorkspaceSource):
     """
     The table, or the mask, of the calibration version that the item names, from that version's directory.
 
-    The item's version, or the latest version that applies to its run, is found by the calibration indexer.
-    The version's calibration record, read by the indexer, gives the names of the table and the mask, and so
+    The item's version, or the latest version that applies to its run, is used.  The version's calibration
+    record, read by the data service, gives the names of the table and the mask, and so
     the name of their file.  The record itself is not a product of this source.
     """
 
@@ -140,13 +140,12 @@ class CalibrationVersionSource(CalibrationWorkspaceSource):
 
     def _lookup(self, item: GroceryListItem) -> Tuple[int, str, WorkspaceName, Optional[WorkspaceName]]:
         """The version, the calibration run number, and the table and mask names in the record."""
-        indexer = self.dataService.calibrationIndexer(item.useLiteMode, state=item.state)
-        version = item.diffCalVersion
-        if not isinstance(version, int):
-            version = indexer.latestApplicableVersion(item.runNumber)
-        record = indexer.readRecord(version)
+        # Without a version, the latest version that applies to the run is used.
+        version = item.diffCalVersion if isinstance(item.diffCalVersion, int) else VersionState.LATEST
+        record = self.dataService.readCalibrationRecord(item.runNumber, item.useLiteMode, item.state, version)
         if record is None:
             raise RuntimeError(f"Could not find calibration record for run {item.runNumber} and version {version}")
+        version = record.version
         table = self._firstWorkspaceOfType(record.workspaces, WorkspaceType.DIFFCAL_TABLE)
         if table is None:
             raise RuntimeError(f"Could not find any table workspaces in calibration record for run: '{item.runNumber}'")
@@ -160,15 +159,15 @@ class CalibrationVersionSource(CalibrationWorkspaceSource):
 
     def load(self, item: GroceryListItem, outputWorkspace: WorkspaceName) -> SourcedData:
         version, diffcalRunNumber, table, _ = self._lookup(item)
-        indexer = self.dataService.calibrationIndexer(item.useLiteMode, state=item.state)
+        directory = self.dataService.calibrationDataPath(item.useLiteMode, item.state, version)
         expectedTable = diffCalTableName(diffcalRunNumber, version)
         if table != expectedTable:
             raise ValueError(
                 f"Workspace name {table} does not match the expected diffcal table workspace name "
-                f"for run {diffcalRunNumber} (i.e. {expectedTable}), path: {indexer.versionPath(version)}"
+                f"for run {diffcalRunNumber} (i.e. {expectedTable}), path: {directory}"
             )
         # The table and the mask are in the same file, named for the table.
-        filename = Path(indexer.versionPath(version)) / (table + diffCalTableExtension())
+        filename = Path(directory) / (table + diffCalTableExtension())
         return self._loadFromFile(item, str(filename), outputWorkspace)
 
 

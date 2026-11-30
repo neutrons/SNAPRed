@@ -42,22 +42,19 @@ def record(withMask=True, table=TABLE):
     workspaces = {WorkspaceType.DIFFCAL_TABLE: [table]}
     if withMask:
         workspaces[WorkspaceType.DIFFCAL_MASK] = [MASK]
-    return SimpleNamespace(runNumber=DIFFCAL_RUN, workspaces=workspaces)
+    return SimpleNamespace(runNumber=DIFFCAL_RUN, version=VERSION, workspaces=workspaces)
 
 
 def recordSource(product, rec=None, tmp_path=Path("/calib")):
-    indexer = mock.Mock()
-    indexer.readRecord.return_value = rec
-    indexer.latestApplicableVersion.return_value = VERSION
-    indexer.versionPath.return_value = tmp_path
     dataService = mock.Mock()
-    dataService.calibrationIndexer.return_value = indexer
+    dataService.readCalibrationRecord.return_value = rec
+    dataService.calibrationDataPath.return_value = tmp_path
     grocer = mock.Mock()
     grocer.executeRecipe.return_value = {"result": True, "loader": "LoadCalibrationWorkspaces"}
     donors = mock.Mock()
     donors.fetch.return_value = "donor"
     source = CalibrationVersionSource(product, Resolution.NATIVE, dataService, grocer, mock.Mock(), donors)
-    return source, indexer, grocer
+    return source, dataService, grocer
 
 
 def test_diffCalTableName():
@@ -78,13 +75,13 @@ def test_only_calibration_products():
 
 @pytest.mark.parametrize(("product", "name"), [(Product.DIFFCAL_TABLE, TABLE), (Product.DIFFCAL_MASK, MASK)])
 def test_record_outputName(product, name):
-    source, indexer, _ = recordSource(product, record())
+    source, dataService, _ = recordSource(product, record())
     assert source.kind == DataSourceKind.CALIBRATION_VERSION
     assert source.product == product
     assert source.available(item())
     assert not source.exclusiveFor(item())
     assert source.outputName(item()) == name
-    indexer.readRecord.assert_called_with(VERSION)
+    dataService.readCalibrationRecord.assert_called_with(RUN, False, "s", VERSION)
 
 
 def test_record_without_a_mask():
@@ -99,17 +96,18 @@ def test_record_not_found():
 
 
 def test_record_without_a_table():
-    rec = SimpleNamespace(runNumber=DIFFCAL_RUN, workspaces={WorkspaceType.DIFFCAL_MASK: [MASK]})
+    rec = SimpleNamespace(runNumber=DIFFCAL_RUN, version=VERSION, workspaces={WorkspaceType.DIFFCAL_MASK: [MASK]})
     source, _, _ = recordSource(Product.DIFFCAL_MASK, rec)
     with pytest.raises(RuntimeError, match=r"Could not find any table workspaces in calibration record"):
         source.outputName(item())
 
 
 def test_record_latest_version():
-    source, indexer, _ = recordSource(Product.DIFFCAL_TABLE, record())
+    # Without a version, the data service reads the record of the latest applicable version.
+    source, dataService, _ = recordSource(Product.DIFFCAL_TABLE, record())
     noVersion = item().model_copy(update={"diffCalVersion": None})
     assert source.outputName(noVersion) == TABLE
-    indexer.latestApplicableVersion.assert_called_once_with(RUN)
+    dataService.readCalibrationRecord.assert_called_once_with(RUN, False, "s", VersionState.LATEST)
 
 
 @pytest.mark.parametrize(

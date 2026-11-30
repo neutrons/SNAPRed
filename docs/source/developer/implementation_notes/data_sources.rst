@@ -244,9 +244,8 @@ normalization          ``normalizationVersion``                    one entry: th
 =====================  =========================================  =================================
 
 * **Source kinds name where the file is:** ``calibrationVersion`` and ``normalizationVersion`` load the
-  file in the directory of a calibration or normalization version, which the indexer finds.  The
-  version's record is read, through the indexer, only for the names of its workspaces: a record is not
-  a product, and no source loads one.
+  file in the directory of a calibration or normalization version.  The version's record is read only
+  for the names of its workspaces: a record is not a product, and no source loads one.
 * **Named sources:** where the name of the workspace depends on where the data comes from (the calibration
   record, or the file that ``item.diffCalFilePath`` names), the source names it.  So the generic
   ``DataResolver`` chooses the source first, asks it for the name, and then checks the cache: the reverse
@@ -267,8 +266,11 @@ normalization          ``normalizationVersion``                    one entry: th
   ``diffcalState`` and ``normalizationState`` tags are unchanged: they record what was *applied* to a
   sample workspace, not where a workspace came from.
 * **Boundary:** a source decides how a product is brought into the ADS.  *Which* file and version contain
-  it is still decided by the indexer and ``LocalDataService`` (including, on ``exp``, the read-only
-  calibration failover), below the source layer.
+  it is still decided by ``LocalDataService`` (including, on ``exp``, the read-only calibration failover),
+  below the source layer.  The sources use only its interface -- ``readCalibrationRecord``,
+  ``readNormalizationRecord``, ``calibrationDataPath``, ``normalizationDataPath`` and
+  ``reductionDataPath`` -- and never an indexer, so a change to how a version is found is made in one
+  place.
 * ``fetchDefaultDiffCalTable`` is not a source: it generates a default table under its own name, and is
   never a fallback for an indexed table.
 

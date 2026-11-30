@@ -16,7 +16,7 @@ class NormalizationVersionSource(NamedDataSource):
     """
     The normalization of the version that the item names, from that version's directory.
 
-    The version's normalization record, read by the normalization indexer, gives the run number that the
+    The version's normalization record, read by the data service, gives the run number that the
     workspace, and so its file, is named for.  The record itself is not a product of this source.
 
     Native and lite mode share this implementation: the resolution only selects which file is found.
@@ -37,7 +37,11 @@ class NormalizationVersionSource(NamedDataSource):
         return True
 
     def _normcalRunNumber(self, item: GroceryListItem) -> str:
-        record = self.dataService.normalizationIndexer(item.useLiteMode, item.state).readRecord(item.normCalVersion)
+        record = (
+            self.dataService.readNormalizationRecord(item.runNumber, item.useLiteMode, item.state, item.normCalVersion)
+            if item.normCalVersion is not None
+            else None
+        )
         if record is None:
             raise RuntimeError(
                 f"Could not find normalization record for run {item.runNumber} and version {item.normCalVersion}"
@@ -55,7 +59,7 @@ class NormalizationVersionSource(NamedDataSource):
         # NOTE: The normalization record does not store workspace type -> workspace name mappings:
         #   the file is named for the workspace, as it is when it is not hidden.
         version = item.normCalVersion
-        directory = Path(self.dataService.normalizationIndexer(item.useLiteMode, item.state).versionPath(version))
+        directory = Path(self.dataService.normalizationDataPath(item.useLiteMode, item.state, version))
         name = self._name(self._normcalRunNumber(item), version, False)
         return directory / (name + Config["calibration.normalization.output.ws.extension"])
 

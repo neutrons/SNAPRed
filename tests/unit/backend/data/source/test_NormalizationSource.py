@@ -30,11 +30,9 @@ def item(hidden=False) -> GroceryListItem:
 
 
 def source(rec=SimpleNamespace(runNumber=NORMCAL_RUN)):
-    indexer = mock.Mock()
-    indexer.readRecord.return_value = rec
-    indexer.versionPath.return_value = Path("/norm/v_0005")
     dataService = mock.Mock()
-    dataService.normalizationIndexer.return_value = indexer
+    dataService.readNormalizationRecord.return_value = rec
+    dataService.normalizationDataPath.return_value = Path("/norm/v_0005")
     grocer = mock.Mock()
     grocer.executeRecipe.return_value = {"result": True, "loader": "LoadNexusProcessed"}
     return NormalizationVersionSource(Resolution.LITE, dataService, grocer), dataService, grocer
@@ -56,7 +54,7 @@ def test_kind():
 def test_outputName(hidden):
     src, dataService, _ = source()
     assert src.outputName(item(hidden)) == name(hidden)
-    dataService.normalizationIndexer.assert_called_with(True, "s")
+    dataService.readNormalizationRecord.assert_called_with(RUN, True, "s", VERSION)
 
 
 def test_no_record():
@@ -65,11 +63,20 @@ def test_no_record():
         src.outputName(item())
 
 
+def test_no_version():
+    src, dataService, _ = source()
+    noVersion = item().model_copy(update={"normCalVersion": None})
+    with pytest.raises(RuntimeError, match=r"Could not find normalization record for run 12345 and version None"):
+        src.outputName(noVersion)
+    dataService.readNormalizationRecord.assert_not_called()
+
+
 @pytest.mark.parametrize("hidden", [False, True])
 def test_load(hidden):
     # The file is named for the workspace, as it is when it is not hidden.
     src, _, grocer = source()
     data = src.load(item(hidden), name(hidden))
+    src.dataService.normalizationDataPath.assert_called_with(True, "s", VERSION)
     expected = Path("/norm/v_0005") / (name(False) + Config["calibration.normalization.output.ws.extension"])
     grocer.executeRecipe.assert_called_once_with(
         filename=str(expected), workspace=name(hidden), loader="LoadNexusProcessed"

@@ -279,13 +279,14 @@ class GroceryService:
 
     def _lookupDiffcalRunNumber(
         self,
+        runNumber: str,
         useLiteMode: bool,
         state: str,
         version: int,
     ):
-        indexer = self.dataService.calibrationIndexer(useLiteMode, state=state)
-        record = indexer.readRecord(version)
-
+        record = self.dataService.readCalibrationRecord(runNumber, useLiteMode, state, version)
+        if record is None:
+            raise RuntimeError(f"Could not find calibration record for run {runNumber} and version {version}")
         return record.runNumber
 
     @validate_call
@@ -520,7 +521,7 @@ class GroceryService:
         :param version: the calibration version to use in the lookup
         :type version: int
         """
-        return self.dataService.calibrationIndexer(useLiteMode, state=state).versionPath(version)
+        return self.dataService.calibrationDataPath(useLiteMode, state, version)
 
     @validate_call
     def _getReductionDataPath(self, runNumber: str, useLiteMode: bool, timestamp: float) -> str:
@@ -532,7 +533,7 @@ class GroceryService:
         :param timestamp: the reduction timestamp to use in the lookup
         :type timestamp: float
         """
-        return self.dataService._constructReductionDataPath(runNumber, useLiteMode, timestamp)
+        return self.dataService.reductionDataPath(runNumber, useLiteMode, timestamp)
 
     def fetchWorkspace(self, filePath: str, name: WorkspaceName, loader: str = "") -> Dict[str, Any]:
         """
@@ -898,7 +899,9 @@ class GroceryService:
                     )
                 # for diffraction-calibration workspaces
                 case "diffcal_output":
-                    diffcalRunNumber = self._lookupDiffcalRunNumber(item.useLiteMode, item.state, item.diffCalVersion)
+                    diffcalRunNumber = self._lookupDiffcalRunNumber(
+                        item.runNumber, item.useLiteMode, item.state, item.diffCalVersion
+                    )
                     diffcalItem = item.model_copy(deep=True)
                     diffcalItem.runNumber = diffcalRunNumber
                     result = self.fetchWorkspace(
@@ -907,7 +910,9 @@ class GroceryService:
                         loader="LoadNexus",
                     )
                 case "diffcal_diagnostic":
-                    diffcalRunNumber = self._lookupDiffcalRunNumber(item.useLiteMode, item.state, item.diffCalVersion)
+                    diffcalRunNumber = self._lookupDiffcalRunNumber(
+                        item.runNumber, item.useLiteMode, item.state, item.diffCalVersion
+                    )
                     diffcalItem = item.model_copy(deep=True)
                     diffcalItem.runNumber = diffcalRunNumber
                     result = self.fetchWorkspace(

@@ -957,6 +957,9 @@ class TestGroceryService(unittest.TestCase):
         )
 
         self.instance.dataService.calibrationIndexer = self.mockIndexer("root", "diffraction")
+        self.instance.dataService.readCalibrationRecord = mock.Mock(
+            return_value=mock.MagicMock(version=self.version, runNumber=self.runNumber1, useLiteMode=False)
+        )
 
         assert mtd.doesExist(diffCalOutputName)
         testTitle = "I'm a little teapot"

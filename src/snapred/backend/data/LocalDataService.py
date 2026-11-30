@@ -519,6 +519,10 @@ class LocalDataService:
         return self._appendTimestamp(self._constructReductionDataRoot(runNumber, useLiteMode), timestamp)
 
     @validate_call
+    def reductionDataPath(self, runNumber: str, useLiteMode: bool, timestamp: float) -> Path:
+        """The output directory of the reduction of a run, at a timestamp."""
+        return self._constructReductionDataPath(runNumber, useLiteMode, timestamp)
+
     def _constructReductionRecordFilePath(self, runNumber: str, useLiteMode: bool, timestamp: float) -> Path:
         recordPath = self._constructReductionDataPath(runNumber, useLiteMode, timestamp) / "ReductionRecord.json"
         return recordPath
@@ -606,6 +610,11 @@ class LocalDataService:
         path = self._constructCalibrationStatePath(state, useLiteMode)
         return Indexer(indexerType=IndexerType.CALIBRATION, directory=path)
 
+    @validate_call
+    def calibrationDataPath(self, useLiteMode: bool, state: str, version: Version) -> Path:
+        """The directory of a calibration version."""
+        return self.calibrationIndexer(useLiteMode, state).versionPath(version)
+
     def obtainCalibrationLock(self, useLiteMode: bool, state: str) -> LockFile:
         return self.calibrationIndexer(useLiteMode, state).obtainLock()
 
@@ -614,6 +623,11 @@ class LocalDataService:
     def normalizationIndexer(self, useLiteMode: bool, state: str) -> Indexer:
         path = self._constructNormalizationStatePath(state, useLiteMode)
         return Indexer(indexerType=IndexerType.NORMALIZATION, directory=path)
+
+    @validate_call
+    def normalizationDataPath(self, useLiteMode: bool, state: str, version: Version) -> Path:
+        """The directory of a normalization version."""
+        return self.normalizationIndexer(useLiteMode, state).versionPath(version)
 
     def obtainNormalizationLock(self, useListeMode: bool, state: str) -> LockFile:
         return self.normalizationIndexer(useListeMode, state).obtainLock()
@@ -774,17 +788,20 @@ class LocalDataService:
     @validate_call
     def readCalibrationRecord(
         self,
-        runId: str,
+        runId: Optional[str],
         useLiteMode: bool,
         state: str,
         version: Version = VersionState.LATEST,
     ):
         """
         Will return a calibration record for the given version.
-        If no version given, will choose the latest applicable version from the index.
+        If no version given, will choose the latest applicable version from the index:
+        only then is the run number required.
         """
         indexer = self.calibrationIndexer(useLiteMode, state)
         if version is VersionState.LATEST:
+            if runId is None:
+                raise ValueError("a run number is required to find the latest applicable calibration version")
             version = indexer.latestApplicableVersion(runId)
         record = None
         if version is not None:

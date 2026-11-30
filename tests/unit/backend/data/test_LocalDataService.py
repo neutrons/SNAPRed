@@ -2086,6 +2086,46 @@ def test_readCalibrationRecord_no_version():
     do_test_read_record_no_version("Calibration")
 
 
+def test_readCalibrationRecord_with_version_no_run_number():
+    # an explicit version needs no run number
+    mockIndexer = mock.Mock()
+    localDataService = LocalDataService()
+    with mock.patch.object(localDataService, "calibrationIndexer", mock.Mock(return_value=mockIndexer)):
+        res = localDataService.readCalibrationRecord(None, False, "stateId", 3)
+    assert res == mockIndexer.readRecord.return_value
+    mockIndexer.readRecord.assert_called_once_with(3)
+
+
+def test_readCalibrationRecord_latest_requires_a_run_number():
+    mockIndexer = mock.Mock()
+    localDataService = LocalDataService()
+    with mock.patch.object(localDataService, "calibrationIndexer", mock.Mock(return_value=mockIndexer)):
+        with pytest.raises(ValueError, match=r"a run number is required"):
+            localDataService.readCalibrationRecord(None, False, "stateId")
+    mockIndexer.latestApplicableVersion.assert_not_called()
+
+
+@pytest.mark.parametrize("workflow", ["Calibration", "Normalization"])
+def test_versionDataPath(workflow):
+    # the directory of a version is found by the indexer
+    mockIndexer = mock.Mock()
+    localDataService = LocalDataService()
+    with mock.patch.object(localDataService, f"{workflow.lower()}Indexer", mock.Mock(return_value=mockIndexer)):
+        for useLiteMode in [True, False]:
+            res = getattr(localDataService, f"{workflow.lower()}DataPath")(useLiteMode, "stateId", 7)
+            assert res == mockIndexer.versionPath.return_value
+            getattr(localDataService, f"{workflow.lower()}Indexer").assert_called_with(useLiteMode, "stateId")
+            mockIndexer.versionPath.assert_called_with(7)
+
+
+def test_reductionDataPath():
+    localDataService = LocalDataService()
+    with mock.patch.object(localDataService, "_constructReductionDataPath") as construct:
+        res = localDataService.reductionDataPath("12345", True, 1.5)
+    assert res == construct.return_value
+    construct.assert_called_once_with("12345", True, 1.5)
+
+
 def test_writeCalibrationRecord_with_version():
     # ensure it is calling the methods inside the indexer service
     do_test_write_record_with_version("Calibration")
