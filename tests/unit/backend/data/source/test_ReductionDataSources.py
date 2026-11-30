@@ -24,7 +24,7 @@ def item(useLiteMode: bool) -> GroceryListItem:
 @pytest.mark.parametrize("resolution", list(Resolution))
 @pytest.mark.parametrize(
     ("product", "kind"),
-    [(Product.GROUPING, K.GROUPING_FILE), (Product.REDUCTION_PIXEL_MASK, K.REDUCTION_RECORD)],
+    [(Product.GROUPING, K.GROUPING_FILE), (Product.REDUCTION_PIXEL_MASK, K.REDUCTION_OUTPUT)],
 )
 def test_registries(resolution, product, kind):
     registry = sources().registries[(product, resolution)]

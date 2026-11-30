@@ -8,7 +8,7 @@ from snapred.backend.data.source.GroupingSources import GroupingDataCache, Group
 from snapred.backend.data.source.InstrumentDonors import InstrumentDonors
 from snapred.backend.data.source.MonitorSource import MonitorSource
 from snapred.backend.data.source.Product import Product
-from snapred.backend.data.source.ReductionPixelMaskSource import ReductionPixelMaskSource
+from snapred.backend.data.source.ReductionOutputSource import ReductionOutputSource
 from snapred.backend.data.source.Resolution import Resolution
 from snapred.backend.data.source.SourcedData import SourcedData
 from snapred.backend.data.source.WorkspaceOperations import WorkspaceOperations
@@ -40,7 +40,7 @@ class ReductionDataSources:
                 ),
                 (
                     Product.REDUCTION_PIXEL_MASK,
-                    [ReductionPixelMaskSource(resolution, dataService, grocer, instrumentDonors)],
+                    [ReductionOutputSource(resolution, dataService, grocer, instrumentDonors)],
                     resident,
                 ),
             ):

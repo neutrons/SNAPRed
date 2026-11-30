@@ -22,11 +22,12 @@ def reductionPixelMaskName(runNumber: str, timestamp: Optional[float]) -> Worksp
     return wng.reductionPixelMask().runNumber(runNumber).timestamp(timestamp).build()
 
 
-class ReductionPixelMaskSource(NamedDataSource):
+class ReductionOutputSource(NamedDataSource):
     """
-    The pixel mask of a reduction, from the reduction record of the item's run number and timestamp.
+    The pixel mask of a reduction, from the output directory of the reduction of the item's run number and
+    timestamp.  The reduction record is not read.
 
-    Native and lite mode share this implementation: the resolution only selects which reduction record is found.
+    Native and lite mode share this implementation: the resolution only selects which output directory is found.
     """
 
     def __init__(self, resolution: Resolution, dataService, grocer, instrumentDonors: InstrumentDonors):
@@ -37,7 +38,7 @@ class ReductionPixelMaskSource(NamedDataSource):
 
     @property
     def kind(self) -> DataSourceKind:
-        return DataSourceKind.REDUCTION_RECORD
+        return DataSourceKind.REDUCTION_OUTPUT
 
     def available(self, item: GroceryListItem) -> bool:  # noqa: ARG002
         # A missing file is reported by the load.

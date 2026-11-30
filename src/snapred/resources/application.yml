@@ -101,8 +101,8 @@ dataSources:
     native: [groupingFile]
     lite: [groupingFile]
   reductionPixelMask:
-    native: [reductionRecord]
-    lite: [reductionRecord]
+    native: [reductionOutput]
+    lite: [reductionOutput]
   monitor:
     # A monitor has no lite-mode form.
     native: [nexusFile]

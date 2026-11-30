@@ -309,7 +309,7 @@ product                sources                      resolution  cache
 =====================  ===========================  ==========  ===========================================
 grouping               ``groupingFile``             both        by grouping scheme and state
                                                                 (``GroupingDataCache``)
-reduction pixel mask   ``reductionRecord``          both        resident in the ADS, by name
+reduction pixel mask   ``reductionOutput``          both        resident in the ADS, by name
 monitor                ``nexusFile``                native      resident in the ADS, by name
 =====================  ===========================  ==========  ===========================================
 
@@ -321,8 +321,8 @@ monitor                ``nexusFile``                native      resident in the 
         native: [groupingFile]
         lite: [groupingFile]
       reductionPixelMask:
-        native: [reductionRecord]
-        lite: [reductionRecord]
+        native: [reductionOutput]
+        lite: [reductionOutput]
       monitor:
         native: [nexusFile]
 
