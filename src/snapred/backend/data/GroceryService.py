@@ -13,13 +13,22 @@ from snapred.backend.dao.ingredients import GroceryListItem
 from snapred.backend.dao.state import DetectorState
 from snapred.backend.dao.WorkspaceMetadata import UNSET, WorkspaceMetadata
 from snapred.backend.data.LocalDataService import LocalDataService
-from snapred.backend.data.source.CalibrationDataSources import CalibrationDataSources
-from snapred.backend.data.source.CalibrationSources import diffCalTableExtension, diffCalTableName
+from snapred.backend.data.source.CalibrationSources import (
+    CalibrationFileSource,
+    CalibrationVersionSource,
+    diffCalTableExtension,
+    diffCalTableName,
+)
+from snapred.backend.data.source.DataCache import ResidentDataCache, SingleEntryDataCache
+from snapred.backend.data.source.DataProducts import DataProducts
 from snapred.backend.data.source.DataResolver import CACHED_LOADER
 from snapred.backend.data.source.InstrumentDonors import InstrumentDonors
 from snapred.backend.data.source.NeutronDataCache import NeutronDataCache
 from snapred.backend.data.source.NeutronDataRegistrations import NeutronDataRegistrations
 from snapred.backend.data.source.NeutronDataSources import NeutronDataSources
+from snapred.backend.data.source.NormalizationSource import NormalizationVersionSource
+from snapred.backend.data.source.Product import Product
+from snapred.backend.data.source.Resolution import Resolution
 from snapred.backend.data.source.WorkspaceOperations import WorkspaceOperations
 from snapred.backend.log.logger import snapredLogger
 from snapred.backend.recipe.algorithm.MantidSnapper import MantidSnapper
@@ -77,10 +86,38 @@ class GroceryService:
         # The instrument donors, for data that is loaded without an instrument.
         self.instrumentDonors = InstrumentDonors(self.dataService, self.workspaces, self.neutronData.cache)
 
-        # The sources of the diffraction-calibration table and mask, and of the normalization.
-        self.calibrationData = CalibrationDataSources(
-            self.dataService, self.grocer, self.workspaces, self.instrumentDonors
-        )
+        # The other products: their sources and caches.
+        self.dataProducts = DataProducts(self.workspaces)
+        #   Only the last normalization that was loaded is kept.
+        self.normalizationCache = SingleEntryDataCache(self.workspaces)
+        self._addDataProducts()
+
+    def _addDataProducts(self):
+        """
+        Add the sources and the cache of each product, at each resolution that it has.
+        The order of a product's sources is set by `dataSources.<product>.<resolution>`.
+        """
+        # Reused while resident in the ADS.
+        resident = ResidentDataCache(self.workspaces)
+        for resolution in Resolution:
+            for product in (Product.DIFFCAL_TABLE, Product.DIFFCAL_MASK):
+                self.dataProducts.add(
+                    product,
+                    resolution,
+                    [
+                        CalibrationFileSource(product, resolution, self.grocer, self.workspaces, self.instrumentDonors),
+                        CalibrationVersionSource(
+                            product, resolution, self.dataService, self.grocer, self.workspaces, self.instrumentDonors
+                        ),
+                    ],
+                    resident,
+                )
+            self.dataProducts.add(
+                Product.NORMALIZATION,
+                resolution,
+                [NormalizationVersionSource(resolution, self.dataService, self.grocer)],
+                self.normalizationCache,
+            )
 
     def _defaultClass(self, val, clazz):
         if val is None:
@@ -739,7 +776,7 @@ class GroceryService:
 
         :rtype: Dict[str, Any]
         """
-        data = self.calibrationData.fetchNormalization(item)
+        data = self.dataProducts.resolve(Product.NORMALIZATION, item)
         if data.loader != CACHED_LOADER:
             self._processNeutronDataCopy(item, data.workspace)
         return {"result": True, "loader": data.loader, "workspace": data.workspace, "dataSource": data.dataSource}
@@ -862,13 +899,13 @@ class GroceryService:
         Fetch the diffraction-calibration table: from `item.diffCalFilePath`, if that is set,
         otherwise from the calibration record of `item.diffCalVersion`.
         """
-        return self.calibrationData.fetchDiffCalTable(item).workspace
+        return self.dataProducts.resolve(Product.DIFFCAL_TABLE, item).workspace
 
     def fetchDiffCalMask(self, item: GroceryListItem) -> WorkspaceName | None:
         """
         Fetch the diffraction-calibration mask, as `fetchDiffCalTable`: `None` if the calibration has no mask.
         """
-        data = self.calibrationData.fetchDiffCalMask(item)
+        data = self.dataProducts.resolve(Product.DIFFCAL_MASK, item)
         return data.workspace if data is not None else None
 
     def fetchGroceryList(self, groceryList: Iterable[GroceryListItem]) -> List[WorkspaceName]:

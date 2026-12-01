@@ -49,6 +49,7 @@ from snapred.backend.data.DataFactoryService import DataFactoryService
 
 ## SNAPRed imports
 from snapred.backend.data.source.Product import Product
+from snapred.backend.data.source.Resolution import Resolution
 from snapred.backend.error.ContinueWarning import ContinueWarning
 from snapred.backend.error.RecoverableException import RecoverableException
 from snapred.backend.error.StateValidationException import StateValidationException
@@ -63,10 +64,9 @@ thisService = "snapred.backend.service.ReductionService."
 
 def mockNormcalRunNumber(groceryService, runNumber: str):
     """The normalization records name this calibration run."""
-    for (product, _), registry in groceryService.calibrationData.registries.items():
-        if product == Product.NORMALIZATION:
-            for source in registry.sources.values():
-                source._normcalRunNumber = mock.Mock(return_value=runNumber)
+    for resolution in Resolution:
+        for source in groceryService.dataProducts.registry(Product.NORMALIZATION, resolution).sources.values():
+            source._normcalRunNumber = mock.Mock(return_value=runNumber)
 
 
 class TestReductionService(unittest.TestCase):

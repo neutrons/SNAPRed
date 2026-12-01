@@ -230,8 +230,11 @@ mask and the monitor.
 Calibration and normalization
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-``CalibrationDataSources`` builds the registries, the resolvers and the caches of three products, at each
-resolution.  ``GroceryService`` holds it as ``calibrationData``.
+``DataProducts`` holds the registry and the resolver of each product, at each resolution that it has.  It
+is generic: it does not group the products by the workflow that uses them, and it does not decide which
+products there are.  ``GroceryService`` adds each product, with its sources and its cache
+(``_addDataProducts``), and holds the caches that it uses directly, such as ``normalizationCache``.  Any
+rule that is particular to one product stays in that product's fetch method.
 
 =====================  =========================================  =================================
 product                sources                                    cache
