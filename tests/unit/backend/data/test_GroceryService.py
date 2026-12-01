@@ -502,9 +502,9 @@ class TestGroceryService(unittest.TestCase):
         useLiteMode = True
         wsname = "_test_ws_"
         key = self.instance._key(groupingScheme, runId, useLiteMode)
-        self.instance.reductionData.groupingCache.entries[key] = wsname
+        self.instance.groupingCache.entries[key] = wsname
         self.instance.rebuildGroupingCache()
-        assert self.instance.reductionData.groupingCache.entries == {}
+        assert self.instance.groupingCache.entries == {}
 
     def test_rebuildInstrumentCache(self):
         """Test the correct behavior of the rebuildInstrumentCache method"""
@@ -524,13 +524,11 @@ class TestGroceryService(unittest.TestCase):
         wsname = "_test_ws_"
         key = (runId, useLiteMode)
         self.instance.neutronData.cache.loadedRuns[key] = 1
-        self.instance.reductionData.groupingCache.entries[self.instance._key(groupingScheme, runId, useLiteMode)] = (
-            wsname
-        )
+        self.instance.groupingCache.entries[self.instance._key(groupingScheme, runId, useLiteMode)] = wsname
         self.instance.instrumentDonors.loadedInstruments[key] = wsname
         self.instance.rebuildCache()
         assert self.instance.neutronData.cache.loadedRuns == {}
-        assert self.instance.reductionData.groupingCache.entries == {}
+        assert self.instance.groupingCache.entries == {}
         assert self.instance.instrumentDonors.loadedInstruments == {}
 
     def test_clearLiveDataCache(self):
@@ -693,14 +691,14 @@ class TestGroceryService(unittest.TestCase):
         assert res["result"]
         assert res["loader"] == "LoadGroupingDefinition"
         assert res["workspace"] == groupingWorkspaceName
-        assert self.instance.reductionData.groupingCache.entries == {groupKey: groupingWorkspaceName}
+        assert self.instance.groupingCache.entries == {groupKey: groupingWorkspaceName}
 
         # call again and no load
         res = self.instance.fetchGroupingDefinition(self.groupingItem)
         assert res["result"]
         assert res["loader"] == "cached"
         assert res["workspace"] == groupingWorkspaceName
-        assert self.instance.reductionData.groupingCache.entries == {groupKey: groupingWorkspaceName}
+        assert self.instance.groupingCache.entries == {groupKey: groupingWorkspaceName}
 
     def test_failed_fetch_grouping(self):
         # this is some file that it can't load
@@ -736,7 +734,7 @@ class TestGroceryService(unittest.TestCase):
 
         res = self.instance.fetchLiteDataMap()
         assert res == groupingWorkspaceName
-        assert self.instance.reductionData.groupingCache.entries == {groupKey: groupingWorkspaceName}
+        assert self.instance.groupingCache.entries == {groupKey: groupingWorkspaceName}
 
     def test_fetch_grocery_list(self):
         # expected workspaces
@@ -1222,13 +1220,13 @@ class TestGroceryService(unittest.TestCase):
     def test_getCachedWorkspaces(self):
         rawWsName = self.instance._createRawNeutronWorkspaceName("556854", False)
         self.instance.neutronData.cache.loadedRuns = {("556854", False): 0}
-        self.instance.reductionData.groupingCache.entries = {("column", "556854", True): "d"}
+        self.instance.groupingCache.entries = {("column", "556854", True): "d"}
         self.instance.instrumentDonors.loadedInstruments = {("556854", False): rawWsName, ("556855", True): "hello"}
         assert set(self.instance.getCachedWorkspaces()) == set([rawWsName, "d", "hello"])
 
     def test_getCachedWorkspaces_empty(self):
         self.instance.neutronData.cache.loadedRuns = {}
-        self.instance.reductionData.groupingCache.entries = {}
+        self.instance.groupingCache.entries = {}
         self.instance.instrumentDonors.loadedInstruments = {}
 
         assert self.instance.getCachedWorkspaces() == []
@@ -1325,7 +1323,7 @@ class TestGroceryService(unittest.TestCase):
     def test_clearADS(self):
         rawWsName = self.instance._createRawNeutronWorkspaceName(0, "a")
         self.instance.neutronData.cache.loadedRuns = {(0, "a"): rawWsName}
-        self.instance.reductionData.groupingCache.entries = {(1, "c"): "d"}
+        self.instance.groupingCache.entries = {(1, "c"): "d"}
 
         with mock.patch.object(self.instance, "rebuildCache") as mockRebuildCache:
             self.create_dumb_workspace(rawWsName)  # in the cache

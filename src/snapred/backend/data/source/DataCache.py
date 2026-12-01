@@ -66,6 +66,16 @@ class ResidentDataCache(DataCache):
         return list(self._loaded)
 
 
+class ResidentOnlyDataCache(ResidentDataCache):
+    """
+    As `ResidentDataCache`, but it holds nothing: a workspace that was loaded through it is not a cached workspace,
+    so `GroceryService.clearADS` deletes it.
+    """
+
+    def cachedWorkspaces(self) -> List[WorkspaceName]:
+        return []
+
+
 class SingleEntryDataCache(ResidentDataCache):
     """As `ResidentDataCache`, but only the last workspace that was loaded is kept: the others are deleted."""
 

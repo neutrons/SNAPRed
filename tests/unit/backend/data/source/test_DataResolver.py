@@ -6,7 +6,12 @@ from mantid.simpleapi import CreateEmptyTableWorkspace, CreateSingleValuedWorksp
 from util.Config_helpers import Config_override
 
 from snapred.backend.dao.ingredients.GroceryListItem import GroceryListItem
-from snapred.backend.data.source.DataCache import DataCache, ResidentDataCache, SingleEntryDataCache
+from snapred.backend.data.source.DataCache import (
+    DataCache,
+    ResidentDataCache,
+    ResidentOnlyDataCache,
+    SingleEntryDataCache,
+)
 from snapred.backend.data.source.DataResolver import DataResolver
 from snapred.backend.data.source.DataSourceKind import DataSourceKind
 from snapred.backend.data.source.DataSourceRegistry import DataSourceRegistry
@@ -325,3 +330,14 @@ def test_cache_decides_the_name(workspaceOps, resolver):
     assert data.workspace == "ws_cached_name"
     assert data.loader == "cached"
     assert len(cache.recorded) == 1
+
+
+def test_resident_only_cache_holds_nothing():
+    ops = mock.Mock()
+    ops.workspaceDoesExist.return_value = True
+    cache = ResidentOnlyDataCache(ops)
+    # A resident workspace is reused,
+    assert cache.lookup(item(), "ws") == ("ws", True)
+    # but a workspace that was loaded through the cache is not one of its cached workspaces.
+    cache.record(item(), "ws")
+    assert cache.cachedWorkspaces() == []

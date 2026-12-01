@@ -300,9 +300,8 @@ normalization          ``normalizationVersion``                    one entry: th
 Grouping, reduction pixel mask and monitor
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-``ReductionDataSources`` builds the registries, the resolvers and the caches of three more products.
-``GroceryService`` holds it as ``reductionData``.  All three are named sources, resolved by the generic
-``DataResolver``.
+``GroceryService`` adds three more products to ``DataProducts``, and holds the ``groupingCache``.  All
+three have named sources, resolved by the generic ``DataResolver``.
 
 =====================  ===========================  ==========  ===========================================
 product                sources                      resolution  cache
