@@ -16,10 +16,10 @@ def ads():
 
 @pytest.fixture
 def cache(ads):
-    workspaces = mock.Mock()
-    workspaces.workspaceDoesExist.side_effect = lambda name: name in ads
-    workspaces.deleteWorkspaceUnconditional.side_effect = lambda name: ads.discard(name)
-    return NeutronDataCache(workspaces)
+    workspaceOps = mock.Mock()
+    workspaceOps.workspaceDoesExist.side_effect = lambda name: name in ads
+    workspaceOps.deleteWorkspaceUnconditional.side_effect = lambda name: ads.discard(name)
+    return NeutronDataCache(workspaceOps)
 
 
 KEY = (RUN_NUMBER, True)

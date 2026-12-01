@@ -325,6 +325,11 @@ with mock.patch("builtins.__import__", side_effect=import_mock):
         "sphinxcontrib.mermaid",
     ]
 
+    # Mermaid diagrams can be zoomed (mouse wheel) and panned (drag), and opened full screen
+    # (the button at the top right of each diagram), so that large diagrams stay legible.
+    mermaid_d3_zoom = True
+    mermaid_fullscreen = True
+
     # Suppress certain warnings that are expected in documentation builds
     suppress_warnings = [
         'autodoc.import_object',  # Suppress autodoc import warnings

@@ -26,14 +26,14 @@ class LiteConversionSource(DataSource):
     never be written as though it were the complete data.
     """
 
-    def __init__(self, nativeSources: DataSourceRegistry, cache: NeutronDataCache, workspaces: WorkspaceOperations):
+    def __init__(self, nativeSources: DataSourceRegistry, cache: NeutronDataCache, workspaceOps: WorkspaceOperations):
         super().__init__(provides=Resolution.LITE)
         if nativeSources.resolution != Resolution.NATIVE:
             raise RuntimeError(
                 f"implementation error: lite-mode conversion requires native sources, not {nativeSources.resolution}"
             )
-        self.nativeData = NeutronDataResolver(nativeSources, cache, workspaces)
-        self.workspaces = workspaces
+        self.nativeData = NeutronDataResolver(nativeSources, cache, workspaceOps)
+        self.workspaceOps = workspaceOps
 
     @property
     def kind(self) -> DataSourceKind:

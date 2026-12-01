@@ -22,17 +22,17 @@ class NeutronDataSources:
     * `lite`: the sources of lite-mode data.
     """
 
-    def __init__(self, dataService, grocer, workspaces: WorkspaceOperations):
-        self.cache = NeutronDataCache(workspaces)
+    def __init__(self, dataService, grocer, workspaceOps: WorkspaceOperations):
+        self.cache = NeutronDataCache(workspaceOps)
         self.native = DataSourceRegistry(
             Resolution.NATIVE,
             [
-                RegisteredSource(workspaces),
+                RegisteredSource(workspaceOps),
                 FileSource(Resolution.NATIVE, dataService, grocer),
-                LiveListenerSource(dataService, grocer, workspaces),
+                LiveListenerSource(dataService, grocer, workspaceOps),
             ],
         )
-        self._liteConversion = LiteConversionSource(self.native, self.cache, workspaces)
+        self._liteConversion = LiteConversionSource(self.native, self.cache, workspaceOps)
         self.lite = DataSourceRegistry(
             Resolution.LITE,
             [
@@ -41,7 +41,7 @@ class NeutronDataSources:
             ],
         )
         self._resolvers: Dict[Resolution, NeutronDataResolver] = {
-            sources.resolution: NeutronDataResolver(sources, self.cache, workspaces)
+            sources.resolution: NeutronDataResolver(sources, self.cache, workspaceOps)
             for sources in (self.native, self.lite)
         }
 
