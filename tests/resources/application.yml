@@ -97,6 +97,15 @@ dataSources:
   normalization:
     native: [normalizationVersion]
     lite: [normalizationVersion]
+  grouping:
+    native: [groupingFile]
+    lite: [groupingFile]
+  reductionPixelMask:
+    native: [reductionOutput]
+    lite: [reductionOutput]
+  monitor:
+    # A monitor has no lite-mode form.
+    native: [nexusFile]
 
 liveData:
   enabled: false

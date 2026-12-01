@@ -9,7 +9,8 @@ The flow of one update
 
 On each update, ``LoadLiveData`` adds the new chunk to the accumulation workspace, then runs the
 post-processing script on it.  The script (``tests/cis_tests/livereduce/snapred_live_reduction.py``)
-registers the accumulation workspace by name, then calls ``reduction/``.  The dotted arrows are every read
+registers the accumulation workspace by name, calls ``reduction/``, and then removes the registration,
+whether or not the reduction succeeded.  The dotted arrows are every read
 and write of the accumulation workspace.
 
 .. mermaid::
@@ -44,6 +45,7 @@ and write of the accumulation workspace.
         end
 
         OUT --> CLEAN["the script deletes the outputs, the unfocused data,<br/>the combined pixel mask, and tof_all_lite_RUN;<br/>then checks that the accumulation workspace is unchanged"]
+        CLEAN --> UNREG["finally, even if the reduction failed:<br/>workspace/unregisterNeutronData<br/>the accumulation workspace is not deleted"]
 
         LLD -. writes .-> ACC
         RN -. "reads the 'run_number' log" .-> ACC
@@ -96,8 +98,10 @@ Register it under ``ReservedRunNumber.LIVE`` (``999999``).
 * Its state can change between updates, so ``generateStateId`` doesn't cache it, and ``SousChef``'s caches
   include the state in their keys.
 * Without a registration, ``LIVE`` is an error.
-* When the run starts, the script registers the workspace under the run number too.  The ``LIVE``
-  registration is kept until it is explicitly removed.  Removing a registration never deletes the workspace.
+* A registration is kept until it is explicitly removed.  The script removes its own registration at the end
+  of each update, in a ``finally``, so no registration outlives the update that made it: the next update
+  registers the workspace again, under ``LIVE`` or under the run number.  Removing a registration never
+  deletes the workspace.
 * As in SNAPRed's own live-data mode, nothing is written to disk: ``reduction/save`` saves nothing, and
   ``reduction/validate`` skips the write-permission check.
 

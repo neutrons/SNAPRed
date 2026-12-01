@@ -7,6 +7,7 @@ from snapred.backend.data.GroceryService import GroceryService
 from snapred.backend.data.source.DataCache import ResidentDataCache, SingleEntryDataCache
 from snapred.backend.data.source.DataProducts import DataProducts
 from snapred.backend.data.source.DataSourceKind import DataSourceKind
+from snapred.backend.data.source.GroupingSources import GroupingDataCache
 from snapred.backend.data.source.Product import Product
 from snapred.backend.data.source.Resolution import Resolution
 
@@ -97,3 +98,39 @@ def test_groceryService_products(resolution):
     assert set(service.dataProducts.registry(Product.NORMALIZATION, resolution).sources) == {K.NORMALIZATION_VERSION}
     assert service.dataProducts.resolver(Product.NORMALIZATION, resolution).cache is service.normalizationCache
     assert isinstance(service.normalizationCache, SingleEntryDataCache)
+
+
+@pytest.mark.parametrize("resolution", list(Resolution))
+def test_groceryService_reduction_products(resolution):
+    service = GroceryService(dataService=mock.Mock())
+    grouping = service.dataProducts.resolver(Product.GROUPING, resolution)
+    assert set(grouping.sources.sources) == {K.GROUPING_FILE}
+    # One grouping cache, shared by the resolutions.
+    assert isinstance(service.groupingCache, GroupingDataCache)
+    assert grouping.cache is service.groupingCache
+    mask = service.dataProducts.resolver(Product.REDUCTION_PIXEL_MASK, resolution)
+    assert set(mask.sources.sources) == {K.REDUCTION_OUTPUT}
+    assert type(mask.cache) is ResidentDataCache
+
+
+def test_groceryService_monitor_is_native_only():
+    service = GroceryService(dataService=mock.Mock())
+    monitor = service.dataProducts.resolver(Product.MONITOR, Resolution.NATIVE)
+    assert set(monitor.sources.sources) == {K.NEXUS_FILE}
+    assert type(monitor.cache) is ResidentDataCache
+    with pytest.raises(RuntimeError, match=r"has no sources at lite resolution"):
+        service.dataProducts.resolver(Product.MONITOR, Resolution.LITE)
+
+
+@pytest.mark.parametrize("useLiteMode", [False, True])
+def test_groceryService_fetchMonitorWorkspace_is_native(useLiteMode):
+    service = GroceryService(dataService=mock.Mock())
+    lite = item(useLiteMode)
+    with mock.patch.object(
+        service.dataProducts, "resolve", return_value=mock.Mock(workspace=mock.sentinel.ws)
+    ) as resolve:
+        assert service.fetchMonitorWorkspace(lite) is mock.sentinel.ws
+    product, nativeItem = resolve.call_args.args
+    assert product == Product.MONITOR
+    assert not nativeItem.useLiteMode
+    assert nativeItem.runNumber == lite.runNumber

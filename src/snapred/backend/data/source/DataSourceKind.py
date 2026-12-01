@@ -12,3 +12,5 @@ class DataSourceKind(StrEnum):
     CALIBRATION_VERSION = "calibrationVersion"
     CALIBRATION_FILE = "calibrationFile"
     NORMALIZATION_VERSION = "normalizationVersion"
+    GROUPING_FILE = "groupingFile"
+    REDUCTION_OUTPUT = "reductionOutput"
