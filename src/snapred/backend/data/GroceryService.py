@@ -104,7 +104,9 @@ class GroceryService:
                     product,
                     resolution,
                     [
-                        CalibrationFileSource(product, resolution, self.grocer, self.workspaceOps, self.instrumentDonors),
+                        CalibrationFileSource(
+                            product, resolution, self.grocer, self.workspaceOps, self.instrumentDonors
+                        ),
                         CalibrationVersionSource(
                             product, resolution, self.dataService, self.grocer, self.workspaceOps, self.instrumentDonors
                         ),
@@ -1006,7 +1008,7 @@ class GroceryService:
         workspaces = set(self.mantidSnapper.mtd.getObjectNames())
         if excludeCache:
             workspaces = workspaces.difference(self.getCachedWorkspaces())
-        return list(workspaceOps)
+        return list(workspaces)
 
     def _filterEvents(self, runNumber, workspaceName):
         # NOTE: We always want to generate the instrument state, to get the latest SNAPInstPRm parameters.

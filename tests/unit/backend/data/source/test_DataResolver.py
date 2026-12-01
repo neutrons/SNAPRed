@@ -194,8 +194,8 @@ class RenamingCache(DataCache):
         self.recorded.append((item.runNumber, workspace))
 
 
-def test_cache_decides_the_name(workspaces, resolver):
-    ops, created = workspaces
+def test_cache_decides_the_name(workspaceOps, resolver):
+    ops, created = workspaceOps
     created.append("ws_cached_name")
     source = FakeSource(K.CALIBRATION_VERSION, "ws_source_name")
     cache = RenamingCache(ops, "ws_cached_name")

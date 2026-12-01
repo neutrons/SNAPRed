@@ -33,7 +33,7 @@ class ResidentDataCache(DataCache):
     """A workspace that is resident in the ADS, under its name, is reused.  The item is not used."""
 
     def __init__(self, workspaceOps: WorkspaceOperations):
-        self.workspaceOps = workspaces
+        self.workspaceOps = workspaceOps
 
     def lookup(self, item: GroceryListItem, proposedName: WorkspaceName) -> Tuple[WorkspaceName, bool]:  # noqa: ARG002
         return proposedName, self.workspaceOps.workspaceDoesExist(proposedName)

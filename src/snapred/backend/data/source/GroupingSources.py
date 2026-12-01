@@ -86,9 +86,9 @@ class GroupingDataCache(DataCache):
     recorded, and an entry whose workspace is no longer resident is dropped.
     """
 
-    def __init__(self, dataService, workspaces: WorkspaceOperations):
+    def __init__(self, dataService, workspaceOps: WorkspaceOperations):
         self.dataService = dataService
-        self.workspaces = workspaces
+        self.workspaceOps = workspaceOps
         #   (<grouping scheme>, stateId, useLiteMode) -> <workspace name>
         self.entries: Dict[Tuple[str, str, bool], WorkspaceName] = {}
 
@@ -98,9 +98,9 @@ class GroupingDataCache(DataCache):
 
     def updateFromADS(self, key: Tuple[str, str, bool], workspace: WorkspaceName):
         """Make the entry for the key agree with the ADS, for the workspace that it names."""
-        if self.workspaces.workspaceDoesExist(workspace) and self.entries.get(key) is None:
+        if self.workspaceOps.workspaceDoesExist(workspace) and self.entries.get(key) is None:
             self.entries[key] = workspace
-        elif self.entries.get(key) is not None and not self.workspaces.workspaceDoesExist(workspace):
+        elif self.entries.get(key) is not None and not self.workspaceOps.workspaceDoesExist(workspace):
             del self.entries[key]
 
     def lookup(self, item: GroceryListItem, proposedName: WorkspaceName) -> Tuple[WorkspaceName, bool]:

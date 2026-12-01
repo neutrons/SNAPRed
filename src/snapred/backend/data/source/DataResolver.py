@@ -28,7 +28,7 @@ class DataResolver:
     def __init__(self, sources: DataSourceRegistry, cache: DataCache, workspaceOps: WorkspaceOperations):
         self.sources = sources
         self.cache = cache
-        self.workspaceOps = workspaces
+        self.workspaceOps = workspaceOps
 
     @property
     def resolution(self):
