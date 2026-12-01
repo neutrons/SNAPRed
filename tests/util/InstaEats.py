@@ -303,7 +303,7 @@ class InstaEats(GroceryService):
         workspaceName = self._createGroupingWorkspaceName(item.groupingScheme, item.runNumber, item.useLiteMode)
 
         # As before: unlike `GroceryService`, a grouping is cached by run number, not by state.
-        groupingCache = self.reductionData.groupingCache
+        groupingCache = self.groupingCache
         groupingCache.updateFromADS(key, workspaceName)
         groupingIsLoaded = groupingCache.entries.get(key) is not None
 

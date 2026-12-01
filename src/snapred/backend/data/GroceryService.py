@@ -21,14 +21,15 @@ from snapred.backend.data.source.CalibrationSources import (
 from snapred.backend.data.source.DataCache import ResidentDataCache, SingleEntryDataCache
 from snapred.backend.data.source.DataProducts import DataProducts
 from snapred.backend.data.source.DataResolver import CACHED_LOADER
-from snapred.backend.data.source.GroupingSources import groupingWorkspaceName
+from snapred.backend.data.source.GroupingSources import GroupingDataCache, GroupingFileSource, groupingWorkspaceName
 from snapred.backend.data.source.InstrumentDonors import InstrumentDonors
+from snapred.backend.data.source.MonitorSource import MonitorSource
 from snapred.backend.data.source.NeutronDataCache import NeutronDataCache
 from snapred.backend.data.source.NeutronDataRegistrations import NeutronDataRegistrations
 from snapred.backend.data.source.NeutronDataSources import NeutronDataSources
 from snapred.backend.data.source.NormalizationSource import NormalizationVersionSource
 from snapred.backend.data.source.Product import Product
-from snapred.backend.data.source.ReductionDataSources import ReductionDataSources
+from snapred.backend.data.source.ReductionOutputSource import ReductionOutputSource
 from snapred.backend.data.source.Resolution import Resolution
 from snapred.backend.data.source.WorkspaceOperations import WorkspaceOperations
 from snapred.backend.log.logger import snapredLogger
@@ -86,10 +87,9 @@ class GroceryService:
         self.dataProducts = DataProducts(self.workspaceOps)
         #   Only the last normalization that was loaded is kept.
         self.normalizationCache = SingleEntryDataCache(self.workspaceOps)
+        #   A grouping is reused for every run of the same state, at either resolution.
+        self.groupingCache = GroupingDataCache(self.dataService, self.workspaceOps)
         self._addDataProducts()
-
-        # The sources of the grouping workspaces, the reduction pixel masks and the monitors, and their caches.
-        self.reductionData = ReductionDataSources(self.dataService, self.grocer, self.workspaces, self.instrumentDonors)
 
     def _addDataProducts(self):
         """
@@ -104,9 +104,7 @@ class GroceryService:
                     product,
                     resolution,
                     [
-                        CalibrationFileSource(
-                            product, resolution, self.grocer, self.workspaceOps, self.instrumentDonors
-                        ),
+                        CalibrationFileSource(product, resolution, self.grocer, self.workspaceOps, self.instrumentDonors),
                         CalibrationVersionSource(
                             product, resolution, self.dataService, self.grocer, self.workspaceOps, self.instrumentDonors
                         ),
@@ -119,6 +117,22 @@ class GroceryService:
                 [NormalizationVersionSource(resolution, self.dataService, self.grocer)],
                 self.normalizationCache,
             )
+            self.dataProducts.add(
+                Product.GROUPING,
+                resolution,
+                [GroupingFileSource(resolution, self.dataService, self.grocer, self.instrumentDonors)],
+                self.groupingCache,
+            )
+            self.dataProducts.add(
+                Product.REDUCTION_PIXEL_MASK,
+                resolution,
+                [ReductionOutputSource(resolution, self.dataService, self.grocer, self.instrumentDonors)],
+                resident,
+            )
+        # A monitor has no lite-mode form.
+        self.dataProducts.add(
+            Product.MONITOR, Resolution.NATIVE, [MonitorSource(self.dataService, self.grocer)], resident
+        )
 
     def _defaultClass(self, val, clazz):
         if val is None:
@@ -151,7 +165,7 @@ class GroceryService:
         """
         Rebuild the grouping cache
         """
-        self.reductionData.groupingCache.rebuild()
+        self.groupingCache.rebuild()
 
     def rebuildInstrumentCache(self):
         """
@@ -166,7 +180,7 @@ class GroceryService:
         """
         cachedWorkspaces = set()
         cachedWorkspaces.update(self.neutronData.cache.cachedWorkspaces())
-        cachedWorkspaces.update(self.reductionData.groupingCache.cachedWorkspaces())
+        cachedWorkspaces.update(self.groupingCache.cachedWorkspaces())
         cachedWorkspaces.update(self.instrumentDonors.cachedWorkspaces())
 
         return list(cachedWorkspaces)
@@ -620,7 +634,7 @@ class GroceryService:
 
         :rtype: Dict[str, Any]
         """
-        data = self.reductionData.fetchGrouping(item)
+        data = self.dataProducts.resolve(Product.GROUPING, item)
         return {"result": True, "loader": data.loader, "workspace": data.workspace}
 
     def _validateWorkspaceInstrument(self, item: GroceryListItem, workspaceName: str):
@@ -707,7 +721,7 @@ class GroceryService:
 
         :rtype: Dict[str, Any]
         """
-        data = self.reductionData.fetchReductionPixelMask(item)
+        data = self.dataProducts.resolve(Product.REDUCTION_PIXEL_MASK, item)
         return {"result": True, "loader": data.loader, "workspace": data.workspace}
 
     # @validate_call # For the moment, `@validate_call` is not supported with `WorkspaceName`.
@@ -755,7 +769,9 @@ class GroceryService:
         return maskWSName
 
     def fetchMonitorWorkspace(self, item: GroceryListItem) -> WorkspaceName:
-        return self.reductionData.fetchMonitor(item).workspace
+        """The monitor of the item's run, at native resolution, whatever the item's resolution."""
+        nativeItem = item.model_copy(update={"useLiteMode": False})
+        return self.dataProducts.resolve(Product.MONITOR, nativeItem).workspace
 
     def fetchNormCalForSample(self, item: GroceryListItem) -> Dict[str, Any]:
         logger.info(f"Fetching normalization workspace for run {item.runNumber}, version {item.normCalVersion}")
@@ -990,7 +1006,7 @@ class GroceryService:
         workspaces = set(self.mantidSnapper.mtd.getObjectNames())
         if excludeCache:
             workspaces = workspaces.difference(self.getCachedWorkspaces())
-        return list(workspaces)
+        return list(workspaceOps)
 
     def _filterEvents(self, runNumber, workspaceName):
         # NOTE: We always want to generate the instrument state, to get the latest SNAPInstPRm parameters.

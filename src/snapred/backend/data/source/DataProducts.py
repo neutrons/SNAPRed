@@ -1,7 +1,7 @@
 from typing import Dict, List, Optional, Tuple
 
 from snapred.backend.dao.ingredients import GroceryListItem
-from snapred.backend.data.source.DataCache import ResidentDataCache
+from snapred.backend.data.source.DataCache import DataCache
 from snapred.backend.data.source.DataResolver import DataResolver
 from snapred.backend.data.source.DataSource import DataSource
 from snapred.backend.data.source.DataSourceRegistry import DataSourceRegistry
@@ -23,7 +23,7 @@ class DataProducts:
         self._registries: Dict[Tuple[Product, Resolution], DataSourceRegistry] = {}
         self._resolvers: Dict[Tuple[Product, Resolution], DataResolver] = {}
 
-    def add(self, product: Product, resolution: Resolution, sources: List[DataSource], cache: ResidentDataCache):
+    def add(self, product: Product, resolution: Resolution, sources: List[DataSource], cache: DataCache):
         """
         Add a product at a resolution, with its sources and its cache.  The registry orders the sources as
         configured.
