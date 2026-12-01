@@ -62,7 +62,7 @@ def item(useLiteMode=False) -> GroceryListItem:
 
 
 @pytest.fixture
-def workspaces():
+def workspaceOps():
     created = []
     yield WorkspaceOperations(MantidSnapper(None, "Utensils")), created
     for name in created:
@@ -71,9 +71,9 @@ def workspaces():
 
 
 @pytest.fixture
-def resolver(workspaces):
+def resolver(workspaceOps):
     """Make a resolver for the sources, with the order configured for the duration of the test."""
-    ops, _ = workspaces
+    ops, _ = workspaceOps
     with ExitStack() as stack:
 
         def make(sources, order, cache=None):
@@ -88,10 +88,10 @@ def dataSource(workspace):
     return mtd[workspace].getRun().getLogData(f"{Config['metadata.tagPrefix']}dataSource").value
 
 
-def test_first_available_source_loads_and_tags(workspaces, resolver):
+def test_first_available_source_loads_and_tags(workspaceOps, resolver):
     record = FakeSource(K.CALIBRATION_VERSION, "ws_record")
     file = FakeSource(K.CALIBRATION_FILE, "ws_file", available=False)
-    workspaces[1].extend(["ws_record", "ws_file"])
+    workspaceOps[1].extend(["ws_record", "ws_file"])
     r = resolver([file, record], ["calibrationFile", "calibrationVersion"])
     data = r.resolve(item())
     assert data.workspace == "ws_record"
@@ -101,18 +101,18 @@ def test_first_available_source_loads_and_tags(workspaces, resolver):
     assert file.loads == []
 
 
-def test_exclusive_source_wins(workspaces, resolver):
+def test_exclusive_source_wins(workspaceOps, resolver):
     record = FakeSource(K.CALIBRATION_VERSION, "ws_record")
     file = FakeSource(K.CALIBRATION_FILE, "ws_file", exclusive=True)
-    workspaces[1].extend(["ws_record", "ws_file"])
+    workspaceOps[1].extend(["ws_record", "ws_file"])
     r = resolver([file, record], ["calibrationVersion", "calibrationFile"])
     assert r.resolve(item()).workspace == "ws_file"
     assert record.loads == []
 
 
-def test_resident_workspace_is_reused_with_its_provenance(workspaces, resolver):
+def test_resident_workspace_is_reused_with_its_provenance(workspaceOps, resolver):
     record = FakeSource(K.CALIBRATION_VERSION, "ws_record")
-    workspaces[1].append("ws_record")
+    workspaceOps[1].append("ws_record")
     r = resolver([record], ["calibrationVersion"])
     r.resolve(item())
     data = r.resolve(item())
@@ -121,9 +121,9 @@ def test_resident_workspace_is_reused_with_its_provenance(workspaces, resolver):
     assert record.loads == ["ws_record"]
 
 
-def test_table_has_no_tag(workspaces, resolver):
+def test_table_has_no_tag(workspaceOps, resolver):
     record = FakeSource(K.CALIBRATION_VERSION, "ws_table", table=True)
-    workspaces[1].append("ws_table")
+    workspaceOps[1].append("ws_table")
     r = resolver([record], ["calibrationVersion"])
     assert r.resolve(item()).provenance == [K.CALIBRATION_VERSION]
     # a reused table has an unknown provenance
@@ -150,8 +150,8 @@ def test_resolution_is_checked(resolver):
         r.resolve(item(useLiteMode=True))
 
 
-def test_single_entry_cache(workspaces, resolver):
-    ops, created = workspaces
+def test_single_entry_cache(workspaceOps, resolver):
+    ops, created = workspaceOps
     cache = SingleEntryDataCache(ops)
     first = FakeSource(K.CALIBRATION_VERSION, "ws_first")
     created.extend(["ws_first", "ws_second"])

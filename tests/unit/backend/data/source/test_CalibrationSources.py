@@ -189,24 +189,24 @@ def table():
             DeleteWorkspace(ws)
 
 
-def workspaces():
+def workspaceOps():
     return WorkspaceOperations(MantidSnapper(None, "Utensils"))
 
 
 def test_validateCalibrationTable(table):
     with Config_override("instrument.native.pixelResolution", 16):
-        validateCalibrationTable(workspaces(), False, table)
+        validateCalibrationTable(workspaceOps(), False, table)
 
 
 def test_validateCalibrationTable_rows(table):
     with Config_override("instrument.lite.pixelResolution", 17):
         with pytest.raises(RuntimeError, match=r"Expected 17 rows for the lite resolution"):
-            validateCalibrationTable(workspaces(), True, table)
+            validateCalibrationTable(workspaceOps(), True, table)
 
 
 def test_validateCalibrationTable_missing():
     with pytest.raises(RuntimeError, match=r"does not exist in the ADS"):
-        validateCalibrationTable(workspaces(), False, "does_not_exist")
+        validateCalibrationTable(workspaceOps(), False, "does_not_exist")
 
 
 def test_validateCalibrationTable_difc(table):
@@ -214,4 +214,4 @@ def test_validateCalibrationTable_difc(table):
     mtd[table].addColumn("float", "difc")
     with Config_override("instrument.native.pixelResolution", 16):
         with pytest.raises(RuntimeError, match=r"All 'difc' values must be positive floats"):
-            validateCalibrationTable(workspaces(), False, table)
+            validateCalibrationTable(workspaceOps(), False, table)

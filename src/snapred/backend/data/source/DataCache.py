@@ -7,11 +7,11 @@ from snapred.meta.mantid.WorkspaceNameGenerator import WorkspaceName
 class ResidentDataCache:
     """A workspace that is resident in the ADS, under its name, is reused."""
 
-    def __init__(self, workspaces: WorkspaceOperations):
-        self.workspaces = workspaces
+    def __init__(self, workspaceOps: WorkspaceOperations):
+        self.workspaceOps = workspaceOps
 
     def contains(self, workspace: WorkspaceName) -> bool:
-        return self.workspaces.workspaceDoesExist(workspace)
+        return self.workspaceOps.workspaceDoesExist(workspace)
 
     def beforeLoad(self, workspace: WorkspaceName):
         """Called before a workspace is loaded."""
@@ -26,13 +26,13 @@ class ResidentDataCache:
 class SingleEntryDataCache(ResidentDataCache):
     """As `ResidentDataCache`, but only the last workspace that was loaded is kept: the others are deleted."""
 
-    def __init__(self, workspaces: WorkspaceOperations):
-        super().__init__(workspaces)
+    def __init__(self, workspaceOps: WorkspaceOperations):
+        super().__init__(workspaceOps)
         self.entries: Set[WorkspaceName] = set()
 
     def clear(self):
         for workspace in self.entries:
-            self.workspaces.deleteWorkspaceUnconditional(workspace)
+            self.workspaceOps.deleteWorkspaceUnconditional(workspace)
         self.entries = set()
 
     def beforeLoad(self, workspace: WorkspaceName):  # noqa: ARG002

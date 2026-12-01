@@ -24,17 +24,17 @@ class DataResolver:
     (A table workspace has no logs: its provenance is only returned.)
     """
 
-    def __init__(self, sources: DataSourceRegistry, cache: ResidentDataCache, workspaces: WorkspaceOperations):
+    def __init__(self, sources: DataSourceRegistry, cache: ResidentDataCache, workspaceOps: WorkspaceOperations):
         self.sources = sources
         self.cache = cache
-        self.workspaces = workspaces
+        self.workspaceOps = workspaceOps
 
     @property
     def resolution(self):
         return self.sources.resolution
 
     def _hasLogs(self, workspace) -> bool:
-        return hasattr(self.workspaces.getWorkspaceForName(workspace), "getRun")
+        return hasattr(self.workspaceOps.getWorkspaceForName(workspace), "getRun")
 
     def _provenanceOf(self, workspace) -> List[DataSourceKind]:
         if not self._hasLogs(workspace):

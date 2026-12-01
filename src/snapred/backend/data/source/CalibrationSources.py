@@ -33,9 +33,9 @@ def diffCalTableExtension() -> str:
     return Config["calibration.diffraction.table.extension"]
 
 
-def validateCalibrationTable(workspaces: WorkspaceOperations, useLiteMode: bool, tableWorkspaceName: str):
+def validateCalibrationTable(workspaceOps: WorkspaceOperations, useLiteMode: bool, tableWorkspaceName: str):
     """A calibration table must have one row per pixel of the instrument, and positive 'difc' values."""
-    tableInst = workspaces.getWorkspaceForName(tableWorkspaceName)
+    tableInst = workspaceOps.getWorkspaceForName(tableWorkspaceName)
     if tableInst is None:
         raise RuntimeError(f"Calibration table workspace '{tableWorkspaceName}' does not exist in the ADS.")
 
@@ -70,14 +70,14 @@ class CalibrationWorkspaceSource(NamedDataSource):
         product: Product,
         resolution: Resolution,
         grocer,
-        workspaces: WorkspaceOperations,
+        workspaceOps: WorkspaceOperations,
         instrumentDonors: InstrumentDonors,
     ):
         if product not in CALIBRATION_PRODUCTS:
             raise RuntimeError(f"implementation error: '{product}' is not a diffraction-calibration product")
         super().__init__(provides=resolution, product=product)
         self.grocer = grocer
-        self.workspaces = workspaces
+        self.workspaceOps = workspaceOps
         self.instrumentDonors = instrumentDonors
 
     @property
@@ -107,7 +107,7 @@ class CalibrationWorkspaceSource(NamedDataSource):
             ),
         )
         if self.isTable:
-            validateCalibrationTable(self.workspaces, item.useLiteMode, workspace)
+            validateCalibrationTable(self.workspaceOps, item.useLiteMode, workspace)
         return self._sourced(workspace, data["loader"])
 
 
@@ -120,8 +120,8 @@ class CalibrationVersionSource(CalibrationWorkspaceSource):
     the name of their file.  The record itself is not a product of this source.
     """
 
-    def __init__(self, product: Product, resolution: Resolution, dataService, grocer, workspaces, instrumentDonors):
-        super().__init__(product, resolution, grocer, workspaces, instrumentDonors)
+    def __init__(self, product: Product, resolution: Resolution, dataService, grocer, workspaceOps, instrumentDonors):
+        super().__init__(product, resolution, grocer, workspaceOps, instrumentDonors)
         self.dataService = dataService
 
     @property

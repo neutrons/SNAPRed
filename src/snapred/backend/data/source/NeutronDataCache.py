@@ -14,8 +14,8 @@ class NeutronDataCache:
     A cached run is held in the ADS as its raw workspace; each cached fetch returns a numbered copy.
     """
 
-    def __init__(self, workspaces: WorkspaceOperations):
-        self.workspaces = workspaces
+    def __init__(self, workspaceOps: WorkspaceOperations):
+        self.workspaceOps = workspaceOps
 
         # `loadedRuns` holds a count of the number of copies made from the raw workspace for each key:
         #     None: if a workspace is not loaded;
@@ -49,10 +49,10 @@ class NeutronDataCache:
         """Make the entry for a key consistent with the ADS."""
         workspace = self.rawWorkspace(runNumber, useLiteMode)
         key = self.key(runNumber, useLiteMode)
-        if self.workspaces.workspaceDoesExist(workspace) and self.loadedRuns.get(key) is None:
+        if self.workspaceOps.workspaceDoesExist(workspace) and self.loadedRuns.get(key) is None:
             # 0 => loaded with no copies
             self.loadedRuns[key] = 0
-        elif self.loadedRuns.get(key) is not None and not self.workspaces.workspaceDoesExist(workspace):
+        elif self.loadedRuns.get(key) is not None and not self.workspaceOps.workspaceDoesExist(workspace):
             del self.loadedRuns[key]
 
     def rebuild(self):
@@ -75,4 +75,4 @@ class NeutronDataCache:
             key = self.uncacheableKeys.pop()
             # The entry may already have been dropped by `updateFromADS`, or recorded more than once.
             self.loadedRuns.pop(key, None)
-            self.workspaces.deleteWorkspaceUnconditional(self.rawWorkspace(*key))
+            self.workspaceOps.deleteWorkspaceUnconditional(self.rawWorkspace(*key))

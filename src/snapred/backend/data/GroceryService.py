@@ -78,18 +78,18 @@ class GroceryService:
         self.grocer = FetchGroceriesRecipe()
         self.mantidSnapper = MantidSnapper(None, "Utensils")
         # The ADS operations, shared with the data sources.
-        self.workspaces = WorkspaceOperations(self.mantidSnapper)
+        self.workspaceOps = WorkspaceOperations(self.mantidSnapper)
 
         # The neutron-data sources, and the neutron-data cache.
-        self.neutronData = NeutronDataSources(self.dataService, self.grocer, self.workspaces)
+        self.neutronData = NeutronDataSources(self.dataService, self.grocer, self.workspaceOps)
 
         # The instrument donors, for data that is loaded without an instrument.
-        self.instrumentDonors = InstrumentDonors(self.dataService, self.workspaces, self.neutronData.cache)
+        self.instrumentDonors = InstrumentDonors(self.dataService, self.workspaceOps, self.neutronData.cache)
 
         # The other products: their sources and caches.
-        self.dataProducts = DataProducts(self.workspaces)
+        self.dataProducts = DataProducts(self.workspaceOps)
         #   Only the last normalization that was loaded is kept.
-        self.normalizationCache = SingleEntryDataCache(self.workspaces)
+        self.normalizationCache = SingleEntryDataCache(self.workspaceOps)
         self._addDataProducts()
 
     def _addDataProducts(self):
@@ -98,16 +98,18 @@ class GroceryService:
         The order of a product's sources is set by `dataSources.<product>.<resolution>`.
         """
         # Reused while resident in the ADS.
-        resident = ResidentDataCache(self.workspaces)
+        resident = ResidentDataCache(self.workspaceOps)
         for resolution in Resolution:
             for product in (Product.DIFFCAL_TABLE, Product.DIFFCAL_MASK):
                 self.dataProducts.add(
                     product,
                     resolution,
                     [
-                        CalibrationFileSource(product, resolution, self.grocer, self.workspaces, self.instrumentDonors),
+                        CalibrationFileSource(
+                            product, resolution, self.grocer, self.workspaceOps, self.instrumentDonors
+                        ),
                         CalibrationVersionSource(
-                            product, resolution, self.dataService, self.grocer, self.workspaces, self.instrumentDonors
+                            product, resolution, self.dataService, self.grocer, self.workspaceOps, self.instrumentDonors
                         ),
                     ],
                     resident,
@@ -378,7 +380,7 @@ class GroceryService:
         :return: True if the workspace exists, False if it does not exist
         :rtype: bool
         """
-        return self.workspaces.workspaceDoesExist(name)
+        return self.workspaceOps.workspaceDoesExist(name)
 
     def renameWorkspace(self, oldName: WorkspaceName, newName: WorkspaceName) -> WorkspaceName:
         """
@@ -389,7 +391,7 @@ class GroceryService:
         :param newName: the name to replace the workspace name in the ADS
         :type newName: WorkspaceName
         """
-        return self.workspaces.renameWorkspace(oldName, newName)
+        return self.workspaceOps.renameWorkspace(oldName, newName)
 
     def renameWorkspaces(self, oldNames: List[WorkspaceName], newNames: List[WorkspaceName]):
         """
@@ -418,7 +420,7 @@ class GroceryService:
         :return: a pointer to the workspace in the ADS corresponding to name
         :rtype: a C++ shared pointer to a MatrixWorkspace
         """
-        return self.workspaces.getWorkspaceForName(name)
+        return self.workspaceOps.getWorkspaceForName(name)
 
     def getCloneOfWorkspace(self, name: WorkspaceName, copy: WorkspaceName) -> WorkspaceName:
         """
@@ -431,7 +433,7 @@ class GroceryService:
         :return: the name of the cloned workspace
         :rtype: WorkspaceName
         """
-        return self.workspaces.getCloneOfWorkspace(name, copy)
+        return self.workspaceOps.getCloneOfWorkspace(name, copy)
 
     def writeWorkspaceMetadataAsTags(self, workspaceName: WorkspaceName, workspaceMetadata: WorkspaceMetadata):
         """
@@ -1088,7 +1090,7 @@ class GroceryService:
         :param name: the name of the workspace in the ADS to be deleted
         :type name: WorkspaceName
         """
-        self.workspaces.deleteWorkspaceUnconditional(name)
+        self.workspaceOps.deleteWorkspaceUnconditional(name)
 
     def clearADS(self, exclude: List[WorkspaceName] = [], clearCache: bool = False):
         """

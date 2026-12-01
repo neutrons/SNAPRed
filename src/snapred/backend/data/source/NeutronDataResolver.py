@@ -24,10 +24,10 @@ class NeutronDataResolver:
     Every workspace that is produced is tagged with its provenance, as the `dataSource` workspace metadata.
     """
 
-    def __init__(self, sources: DataSourceRegistry, cache: NeutronDataCache, workspaces: WorkspaceOperations):
+    def __init__(self, sources: DataSourceRegistry, cache: NeutronDataCache, workspaceOps: WorkspaceOperations):
         self.sources = sources
         self.cache = cache
-        self.workspaces = workspaces
+        self.workspaceOps = workspaceOps
 
     @property
     def resolution(self) -> Resolution:
@@ -62,7 +62,7 @@ class NeutronDataResolver:
         self.cache.updateFromADS(runNumber, useLiteMode)
         if self.cache.contains(key):
             rawWorkspace = self.cache.rawWorkspace(runNumber, useLiteMode)
-            self.workspaces.getCloneOfWorkspace(rawWorkspace, outputWorkspace)
+            self.workspaceOps.getCloneOfWorkspace(rawWorkspace, outputWorkspace)
             return SourcedData(
                 workspace=outputWorkspace,
                 loader=CACHED_LOADER,
@@ -106,7 +106,7 @@ class NeutronDataResolver:
         # Nothing is cached: the copies that the data was derived from are not kept.
         derived = data.derivedFrom
         while derived is not None:
-            self.workspaces.deleteWorkspaceUnconditional(derived.workspace)
+            self.workspaceOps.deleteWorkspaceUnconditional(derived.workspace)
             derived = derived.derivedFrom
         return self._result(data, data.workspace)
 
@@ -127,7 +127,7 @@ class NeutronDataResolver:
         key = self.cache.key(runNumber, useLiteMode)
         if not self.cache.contains(key):
             self.cache.loadedRuns[key] = 0
-            sourceWorkspace = self.workspaces.renameWorkspace(
+            sourceWorkspace = self.workspaceOps.renameWorkspace(
                 data.workspace, self.cache.rawWorkspace(runNumber, useLiteMode)
             )
         derived = data.derivedFrom
@@ -136,10 +136,12 @@ class NeutronDataResolver:
             derivedKey = self.cache.key(runNumber, derivedLiteMode)
             if not self.cache.contains(derivedKey):
                 self.cache.loadedRuns[derivedKey] = 0
-                self.workspaces.renameWorkspace(derived.workspace, self.cache.rawWorkspace(runNumber, derivedLiteMode))
+                self.workspaceOps.renameWorkspace(
+                    derived.workspace, self.cache.rawWorkspace(runNumber, derivedLiteMode)
+                )
             else:
                 # Already cached, or not cacheable: the copy that the data was derived from is not kept.
-                self.workspaces.deleteWorkspaceUnconditional(derived.workspace)
+                self.workspaceOps.deleteWorkspaceUnconditional(derived.workspace)
             derived = derived.derivedFrom
 
         workspace = (
@@ -149,7 +151,7 @@ class NeutronDataResolver:
             .auxiliary(wng.Auxiliary.cachedCopy(self.cache.loadedRuns[key] + 1))
             .build()
         )
-        self.workspaces.getCloneOfWorkspace(sourceWorkspace, workspace)
+        self.workspaceOps.getCloneOfWorkspace(sourceWorkspace, workspace)
         self.cache.loadedRuns[key] += 1
         return self._result(data, workspace)
 

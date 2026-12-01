@@ -42,8 +42,8 @@ def nativeSources():
     return DataSourceRegistry(Resolution.NATIVE, [])
 
 
-def source(workspaces=None) -> LiteConversionSource:
-    return LiteConversionSource(nativeSources(), NeutronDataCache(mock.Mock()), workspaces or mock.Mock())
+def source(workspaceOps=None) -> LiteConversionSource:
+    return LiteConversionSource(nativeSources(), NeutronDataCache(mock.Mock()), workspaceOps or mock.Mock())
 
 
 def test_kind():
@@ -86,15 +86,15 @@ def test_exportsFrom(provenance, exports):
     [(DataSourceKind.NEXUS_FILE, True), (DataSourceKind.LIVE, False)],
 )
 def test_load(mockLiteDataService, kind, export):
-    workspaces = mock.Mock()
-    src = source(workspaces)
+    workspaceOps = mock.Mock()
+    src = source(workspaceOps)
     native = nativeData(kind)
     src.nativeData = mock.Mock(resolve=mock.Mock(return_value=native))
     data = src.load(item(), "lite")
 
     src.nativeData.resolve.assert_called_once_with(item())
     # The native data is only read: it is not copied.
-    workspaces.getCloneOfWorkspace.assert_not_called()
+    workspaceOps.getCloneOfWorkspace.assert_not_called()
     mockLiteDataService.return_value.createLiteData.assert_called_once_with("native", "lite", export=export)
     assert data.workspace == "lite"
     assert data.loader == "LoadNexusProcessed"

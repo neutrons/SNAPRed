@@ -48,8 +48,8 @@ class Harness:
     def __init__(self, sources, native=("registered", "nexusFile", "live"), lite=("liteFile", "liteConversion")):
         self.ads = {}
         self.tags = {}
-        self.workspaces = mock.Mock()
-        self.workspaces.workspaceDoesExist.side_effect = lambda name: name in self.ads
+        self.workspaceOps = mock.Mock()
+        self.workspaceOps.workspaceDoesExist.side_effect = lambda name: name in self.ads
 
         # As in the ADS, a clone or rename keeps the workspace's logs: here, its provenance tag.
         def clone(name, copy):
@@ -64,10 +64,10 @@ class Harness:
                 self.tags[new] = self.tags.pop(old)
             return new
 
-        self.workspaces.getCloneOfWorkspace.side_effect = clone
-        self.workspaces.renameWorkspace.side_effect = rename
+        self.workspaceOps.getCloneOfWorkspace.side_effect = clone
+        self.workspaceOps.renameWorkspace.side_effect = rename
 
-        self.cache = NeutronDataCache(self.workspaces)
+        self.cache = NeutronDataCache(self.workspaceOps)
         self.sources = {source.kind: source for source in sources}
         for source in sources:
             # Loading a workspace puts it into the fake ADS.
@@ -85,7 +85,7 @@ class Harness:
         self.nativeSources = DataSourceRegistry(
             Resolution.NATIVE, [s for s in sources if s.provides == Resolution.NATIVE]
         )
-        self.liteConversion = LiteConversionSource(self.nativeSources, self.cache, self.workspaces)
+        self.liteConversion = LiteConversionSource(self.nativeSources, self.cache, self.workspaceOps)
 
         # The conversion writes its output workspace, from its input workspace.
         def convert(inputWorkspace, outputWorkspace, export):  # noqa: ARG001
@@ -96,8 +96,8 @@ class Harness:
         self.liteSources = DataSourceRegistry(
             Resolution.LITE, [s for s in sources if s.provides == Resolution.LITE] + [self.liteConversion]
         )
-        self.resolver = NeutronDataResolver(self.nativeSources, self.cache, self.workspaces)
-        self.liteResolver = NeutronDataResolver(self.liteSources, self.cache, self.workspaces)
+        self.resolver = NeutronDataResolver(self.nativeSources, self.cache, self.workspaceOps)
+        self.liteResolver = NeutronDataResolver(self.liteSources, self.cache, self.workspaceOps)
 
         self._stack = ExitStack()
         self._stack.enter_context(Config_override("dataSources.neutron.native", list(native)))
@@ -184,7 +184,7 @@ def test_lite_conversion_obtains_native_data(harness):
     assert data.derivedFrom.resolution == Resolution.NATIVE
     assert harness.sources[K.NEXUS_FILE].loads == [names.plain(RUN_NUMBER, False)]
     # The native data is converted into the lite-mode workspace: it is not copied.
-    harness.workspaces.getCloneOfWorkspace.assert_not_called()
+    harness.workspaceOps.getCloneOfWorkspace.assert_not_called()
     harness.liteConversion._convert.assert_called_once_with(
         names.plain(RUN_NUMBER, False), names.plain(RUN_NUMBER, True), export=True
     )
@@ -244,7 +244,7 @@ def test_cache_hit_copies_the_raw_workspace(harness):
     data = harness.resolver.resolve(item())
     assert data.loader == "cached"
     assert data.provenance == [K.NEXUS_FILE]
-    harness.workspaces.getCloneOfWorkspace.assert_called_once_with(raw, names.plain(RUN_NUMBER, False))
+    harness.workspaceOps.getCloneOfWorkspace.assert_called_once_with(raw, names.plain(RUN_NUMBER, False))
     assert harness.sources[K.NEXUS_FILE].loads == []
 
 
