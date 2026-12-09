@@ -21,7 +21,6 @@ from snapred.backend.data.source.CalibrationSources import (
 )
 from snapred.backend.data.source.DataCache import ResidentDataCache, SingleEntryDataCache
 from snapred.backend.data.source.DataProducts import DataProducts
-from snapred.backend.data.source.DataResolver import CACHED_LOADER
 from snapred.backend.data.source.InstrumentDonors import InstrumentDonors
 from snapred.backend.data.source.NeutronDataCache import NeutronDataCache
 from snapred.backend.data.source.NeutronDataRegistrations import NeutronDataRegistrations
@@ -29,6 +28,7 @@ from snapred.backend.data.source.NeutronDataSources import NeutronDataSources
 from snapred.backend.data.source.NormalizationSource import NormalizationVersionSource
 from snapred.backend.data.source.Product import Product
 from snapred.backend.data.source.Resolution import Resolution
+from snapred.backend.data.source.SourcedData import CACHED_LOADER
 from snapred.backend.data.source.WorkspaceOperations import WorkspaceOperations
 from snapred.backend.log.logger import snapredLogger
 from snapred.backend.recipe.algorithm.MantidSnapper import MantidSnapper
@@ -141,6 +141,7 @@ class GroceryService:
         self.rebuildNeutronCache()
         self.rebuildGroupingCache()
         self.rebuildInstrumentCache()
+        self.dataProducts.rebuildCaches()
 
     def rebuildNeutronCache(self):
         """
@@ -170,20 +171,9 @@ class GroceryService:
         cachedWorkspaces.update(self.neutronData.cache.cachedWorkspaces())
         cachedWorkspaces.update(self._loadedGroupings.values())
         cachedWorkspaces.update(self.instrumentDonors.cachedWorkspaces())
+        cachedWorkspaces.update(self.dataProducts.cachedWorkspaces())
 
         return list(cachedWorkspaces)
-
-    def _updateNeutronCacheFromADS(self, runNumber: str, useLiteMode: bool):
-        """
-        If the workspace has been loaded, but is not represented in the cache
-        then update the cache to represent this condition
-
-        :param runNumber: the run number of the desired data
-        :type runNumber: str
-        :param useLiteMode: whether to use lite or native resolution
-        :type useLiteMode: bool
-        """
-        self.neutronData.cache.updateFromADS(runNumber, useLiteMode)
 
     def _updateGroupingCacheFromADS(self, key, workspace):
         """
@@ -198,19 +188,6 @@ class GroceryService:
             self._loadedGroupings[key] = workspace
         elif self._loadedGroupings.get(key) is not None and not self.workspaceDoesExist(workspace):
             del self._loadedGroupings[key]
-
-    def _updateInstrumentCacheFromADS(self, runNumber: str, useLiteMode: bool, cacheKey: Tuple[str, bool]):
-        """
-        Ensure cache consistency for a single instrument-donor workspace.
-
-        :param runNumber: a run number to a workspace being used as an instrument donor
-        :type runNumber: str
-        :param useLiteMode: whether to use lite or native resolution
-        :type useLiteMode: bool
-        :param cacheKey: the instrument-cache key, using the 'stateId' instead of the 'runNumber'
-        :type cacheKey: Tuple[str, bool]
-        """
-        self.instrumentDonors.updateFromADS(runNumber, useLiteMode, cacheKey)
 
     ## FILENAME METHODS
 
@@ -254,18 +231,6 @@ class GroceryService:
         return str(
             self._getCalibrationDataPath(item.useLiteMode, item.diffCalVersion, item.state)
             / (self._createDiffCalOutputWorkspaceName(item) + ext)
-        )
-
-    @validate_call
-    def _createDiffCalTableFilepath(
-        self, diffcalRunNumber: str, useLiteMode: bool, version: Optional[int], state: str
-    ) -> str:
-        return str(
-            Path(self._getCalibrationDataPath(useLiteMode, version, state))
-            / (
-                self.createDiffCalTableWorkspaceName(diffcalRunNumber, useLiteMode, version)
-                + self.diffcalTableFileExtension
-            )
         )
 
     @validate_call
@@ -553,12 +518,14 @@ class GroceryService:
     @validate_call
     def _getCalibrationDataPath(self, useLiteMode: bool, version: int, state: str) -> str:
         """
-        Get a path to the directory with the calibration data
+        Get a path to the directory with the calibration data of a version
 
-        :param runNumber: a run number, whose state will be looked up
-        :type runNumber: str
-        :param version: the calibration version to use in the lookup
+        :param useLiteMode: whether to use lite or native resolution
+        :type useLiteMode: bool
+        :param version: the calibration version
         :type version: int
+        :param state: the state id
+        :type state: str
         """
         return self.dataService.calibrationDataPath(useLiteMode, state, version)
 
@@ -596,7 +563,7 @@ class GroceryService:
         if self.workspaceDoesExist(name):
             data = {
                 "result": True,
-                "loader": "cached",
+                "loader": CACHED_LOADER,
                 "workspace": name,
             }
         else:
@@ -689,7 +656,7 @@ class GroceryService:
         if key in self._loadedGroupings:
             data = {
                 "result": True,
-                "loader": "cached",
+                "loader": CACHED_LOADER,
                 "workspace": workspaceName,
             }
         else:
@@ -778,9 +745,14 @@ class GroceryService:
 
         :rtype: Dict[str, Any]
         """
-        data = self.dataProducts.resolve(Product.NORMALIZATION, item)
+        data = self.dataProducts.resolveRequired(Product.NORMALIZATION, item)
         if data.loader != CACHED_LOADER:
-            self._processNeutronDataCopy(item, data.workspace)
+            try:
+                self._processNeutronDataCopy(item, data.workspace)
+            except Exception:
+                # Unprocessed data must not be reused as cached data.
+                self.normalizationCache.discard(data.workspace)
+                raise
         return {"result": True, "loader": data.loader, "workspace": data.workspace, "dataSource": data.dataSource}
 
     def fetchReductionPixelMask(self, item: GroceryListItem) -> Dict[str, Any]:
@@ -803,7 +775,7 @@ class GroceryService:
         if self.workspaceDoesExist(maskWorkspaceName):
             data = {
                 "result": True,
-                "loader": "cached",
+                "loader": CACHED_LOADER,
                 "workspace": maskWorkspaceName,
             }
         else:
@@ -899,9 +871,12 @@ class GroceryService:
     def fetchDiffCalTable(self, item: GroceryListItem) -> WorkspaceName:
         """
         Fetch the diffraction-calibration table: from `item.diffCalFilePath`, if that is set,
-        otherwise from the calibration record of `item.diffCalVersion`.
+        otherwise from the calibration record of `item.diffCalVersion`, or, if that is not set,
+        of the latest version that applies to `item.runNumber`.
+
+        The calibration's mask, if it has one, is loaded with the table (see `CalibrationWorkspaceSource`).
         """
-        return self.dataProducts.resolve(Product.DIFFCAL_TABLE, item).workspace
+        return self.dataProducts.resolveRequired(Product.DIFFCAL_TABLE, item).workspace
 
     def fetchDiffCalMask(self, item: GroceryListItem) -> WorkspaceName | None:
         """

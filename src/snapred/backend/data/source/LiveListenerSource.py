@@ -5,6 +5,7 @@ from snapred.backend.dao.ingredients import GroceryListItem
 from snapred.backend.dao.RunMetadata import RunMetadata
 from snapred.backend.data.source.DataSource import DataSource
 from snapred.backend.data.source.DataSourceKind import DataSourceKind
+from snapred.backend.data.source.Product import Product
 from snapred.backend.data.source.Resolution import Resolution
 from snapred.backend.data.source.SourcedData import SourcedData
 from snapred.backend.data.source.WorkspaceOperations import WorkspaceOperations
@@ -30,7 +31,7 @@ class LiveListenerSource(DataSource):
     cacheable = False
 
     def __init__(self, dataService, grocer, workspaceOps: WorkspaceOperations):
-        super().__init__(provides=Resolution.NATIVE)
+        super().__init__(provides=Resolution.NATIVE, product=Product.NEUTRON)
         self.dataService = dataService
         self.grocer = grocer
         self.workspaceOps = workspaceOps

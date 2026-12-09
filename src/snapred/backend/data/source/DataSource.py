@@ -1,5 +1,5 @@
 from abc import ABC, abstractmethod
-from typing import ClassVar, Optional
+from typing import ClassVar, List, Optional
 
 from snapred.backend.dao.ingredients import GroceryListItem
 from snapred.backend.data.source.DataSourceKind import DataSourceKind
@@ -22,7 +22,7 @@ class DataSource(ABC):
 
     cacheable: ClassVar[bool] = True
 
-    def __init__(self, provides: Resolution, product: Product = Product.NEUTRON):
+    def __init__(self, provides: Resolution, product: Product):
         self.provides = provides
         self.product = product
 
@@ -43,7 +43,13 @@ class DataSource(ABC):
     def load(self, item: GroceryListItem, outputWorkspace: WorkspaceName) -> SourcedData:
         """Bring the data for the item into the ADS, as `outputWorkspace`."""
 
-    def _sourced(self, workspace: WorkspaceName, loader: str, derivedFrom: Optional[SourcedData] = None) -> SourcedData:
+    def _sourced(
+        self,
+        workspace: WorkspaceName,
+        loader: str,
+        derivedFrom: Optional[SourcedData] = None,
+        alsoLoaded: Optional[List[WorkspaceName]] = None,
+    ) -> SourcedData:
         provenance = ([*derivedFrom.provenance] if derivedFrom is not None else []) + [self.kind]
         return SourcedData(
             workspace=workspace,
@@ -51,4 +57,5 @@ class DataSource(ABC):
             resolution=self.provides,
             provenance=provenance,
             derivedFrom=derivedFrom,
+            alsoLoaded=[*alsoLoaded] if alsoLoaded is not None else [],
         )

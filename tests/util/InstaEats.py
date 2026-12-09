@@ -44,8 +44,8 @@ class InstaEats(GroceryService):
     """
 
     def __init__(self):
+        # The data sources use the data service that `GroceryService` was constructed with: there is only one.
         super().__init__(dataService=WhateversInTheFridge())
-        self.dataService = WhateversInTheFridge()
         assert isinstance(self.dataService, WhateversInTheFridge)
         self.groupingMap = self.dataService._readDefaultGroupingMap()
         self.testInstrumentFile = Resource.getPath("inputs/testInstrument/fakeSNAP_Definition.xml")
@@ -74,13 +74,6 @@ class InstaEats(GroceryService):
         else:
             path = self.groupingMap.getMap(useLiteMode)[groupingScheme].definition
         return str(path)
-
-    def _lookupDiffCalWorkspaceNames(
-        self, runNumber: str, useLiteMode: bool, version: int = 0
-    ) -> Tuple[WorkspaceName, WorkspaceName]:
-        return self.createDiffCalTableWorkspaceName(
-            runNumber, useLiteMode, version
-        ), self._createDiffCalMaskWorkspaceName(runNumber, useLiteMode, version)
 
     ## FETCH METHODS
 
@@ -173,7 +166,7 @@ class InstaEats(GroceryService):
         success = False
         convertToLiteMode = False
 
-        self._updateNeutronCacheFromADS(runNumber, useLiteMode)
+        self.neutronData.cache.updateFromADS(runNumber, useLiteMode)
 
         key = self._key(runNumber, useLiteMode)
         rawWorkspaceName: WorkspaceName = self._createRawNeutronWorkspaceName(runNumber, useLiteMode)
@@ -346,16 +339,20 @@ class InstaEats(GroceryService):
             OutputWorkspace=maskWSName,
         )
 
-    def fetchCalibrationWorkspaces(self, item):
+    def _fetchDiffCal(self, item: GroceryListItem) -> Tuple[WorkspaceName, WorkspaceName]:
+        # As the real fetch: the table and the mask are produced together.
         runNumber, version, useLiteMode = item.runNumber, item.diffCalVersion, item.useLiteMode
-        tableWorkspaceName, maskWorkspaceName = self._lookupDiffCalWorkspaceNames(runNumber, useLiteMode, version)
+        tableWorkspaceName = self.createDiffCalTableWorkspaceName(runNumber, useLiteMode, version)
+        maskWorkspaceName = self._createDiffCalMaskWorkspaceName(runNumber, useLiteMode, version)
         self.fetchCompatiblePixelMask(maskWorkspaceName, runNumber, useLiteMode)
         CreateEmptyTableWorkspace(OutputWorkspace=tableWorkspaceName)
-        return {
-            "result": True,
-            "loader": "LoadCalibrationWorkspaces",
-            "workspace": tableWorkspaceName,
-        }
+        return tableWorkspaceName, maskWorkspaceName
+
+    def fetchDiffCalTable(self, item: GroceryListItem) -> WorkspaceName:
+        return self._fetchDiffCal(item)[0]
+
+    def fetchDiffCalMask(self, item: GroceryListItem) -> WorkspaceName | None:
+        return self._fetchDiffCal(item)[1]
 
     def fetchGroceryList(self, groceryList: List[GroceryListItem]) -> List[WorkspaceName]:
         """
@@ -396,13 +393,9 @@ class InstaEats(GroceryService):
                         loader="LoadNexusProcessed",
                     )
                 case "diffcal_table":
-                    res = self.fetchCalibrationWorkspaces(item)
+                    res = {"result": True, "workspace": self.fetchDiffCalTable(item)}
                 case "diffcal_mask":
-                    maskWorkspaceName = self._createDiffCalMaskWorkspaceName(
-                        item.runNumber, item.useLiteMode, item.diffCalVersion
-                    )
-                    res = self.fetchCalibrationWorkspaces(item)
-                    res["workspace"] = maskWorkspaceName
+                    res = {"result": True, "workspace": self.fetchDiffCalMask(item)}
                 case "normalization":
                     res = self.fetchNormalizationWorkspace(item)
                 case _:

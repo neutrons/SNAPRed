@@ -1,17 +1,13 @@
-from typing import Any, Dict, List
+from typing import Any, Dict
 
 from snapred.backend.dao.ingredients import GroceryListItem
-from snapred.backend.dao.WorkspaceMetadata import UNSET, WorkspaceMetadata
-from snapred.backend.data.source.DataSourceKind import DataSourceKind
 from snapred.backend.data.source.DataSourceRegistry import DataSourceRegistry
 from snapred.backend.data.source.NeutronDataCache import NeutronDataCache
+from snapred.backend.data.source.ProvenanceTags import ProvenanceTags
 from snapred.backend.data.source.Resolution import Resolution
-from snapred.backend.data.source.SourcedData import SourcedData
+from snapred.backend.data.source.SourcedData import CACHED_LOADER, SourcedData
 from snapred.backend.data.source.WorkspaceOperations import WorkspaceOperations
-from snapred.backend.service.WorkspaceMetadataService import WorkspaceMetadataService
 from snapred.meta.mantid.WorkspaceNameGenerator import WorkspaceNameGenerator as wng
-
-CACHED_LOADER = "cached"
 
 
 class NeutronDataResolver:
@@ -19,8 +15,8 @@ class NeutronDataResolver:
     Produces the neutron data for a grocery-list item, at one resolution, from the first available
     source in a registry.
 
-    The cache is checked before any source.  If a source is exclusive for the item, it is the only
-    source that is used.
+    The cache is checked before any source.  Otherwise, the registry selects the source
+    (see `DataSourceRegistry.select`).
     Every workspace that is produced is tagged with its provenance, as the `dataSource` workspace metadata.
     """
 
@@ -28,6 +24,7 @@ class NeutronDataResolver:
         self.sources = sources
         self.cache = cache
         self.workspaceOps = workspaceOps
+        self.provenance = ProvenanceTags(workspaceOps)
 
     @property
     def resolution(self) -> Resolution:
@@ -38,13 +35,6 @@ class NeutronDataResolver:
         return RuntimeError(
             f"Neutron data for run '{item.runNumber}' is not present on disk, and no live-data connection is available."
         )
-
-    def _provenanceOf(self, workspace) -> List[DataSourceKind]:
-        dataSource = WorkspaceMetadataService().readMetadataTag(workspace, "dataSource")
-        return [] if dataSource == UNSET else SourcedData.provenanceFrom(dataSource)
-
-    def _tag(self, data: SourcedData):
-        WorkspaceMetadataService().writeWorkspaceMetadata(data.workspace, WorkspaceMetadata(dataSource=data.dataSource))
 
     def resolve(self, item: GroceryListItem) -> SourcedData:
         """
@@ -67,18 +57,15 @@ class NeutronDataResolver:
                 workspace=outputWorkspace,
                 loader=CACHED_LOADER,
                 resolution=self.resolution,
-                provenance=self._provenanceOf(rawWorkspace),
+                provenance=self.provenance.read(rawWorkspace),
             )
 
-        sources = self.sources.ordered()
-        source = next((source for source in sources if source.exclusiveFor(item)), None)
-        if source is None:
-            source = next((source for source in sources if source.available(item)), None)
+        source = self.sources.select(item)
         if source is None:
             raise self._notFound(item)
 
         data = source.load(item, outputWorkspace)
-        self._tag(data)
+        self.provenance.write(data.workspace, data)
         if not source.cacheable or self._derivedFromUncacheable(runNumber, data):
             self.cache.recordUncacheable(key)
         return data

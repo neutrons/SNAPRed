@@ -523,6 +523,7 @@ class LocalDataService:
         """The output directory of the reduction of a run, at a timestamp."""
         return self._constructReductionDataPath(runNumber, useLiteMode, timestamp)
 
+    @validate_call
     def _constructReductionRecordFilePath(self, runNumber: str, useLiteMode: bool, timestamp: float) -> Path:
         recordPath = self._constructReductionDataPath(runNumber, useLiteMode, timestamp) / "ReductionRecord.json"
         return recordPath

@@ -59,13 +59,14 @@ Decisions
 =========
 
 1. **One system describes where data comes from.**  Each source is an object that declares the kind
-   of data and the resolution (native or lite) that it provides.  The sources of each resolution are
-   held in a registry of their own.  A source that derives its data from other data obtains that data
+   of data (its product) and the resolution (native or lite) that it provides.  The sources of each
+   product, at each resolution, are held in a registry of their own.  A source that derives its data from other data obtains that data
    itself, from the registry that provides it.  The order in which sources are tried is configuration,
    not code.
 
-2. **Each source provides exactly one output.**  Where two outputs come from the same file (a
+2. **Each source provides exactly one product.**  Where two products come from the same file (a
    diffraction-calibration table and its mask), there are two sources, which share an implementation.
+   A source may read both from the file at once, and return the other as ``alsoLoaded``.
 
 3. **Every fetched workspace records its provenance**: the chain of sources that produced it.
 
@@ -109,20 +110,22 @@ Sources
         cacheable: bool = True
 
         def available(self, item: GroceryListItem) -> bool: ...
-        def exclusiveFor(self, item: GroceryListItem) -> bool: ...   # False, except as below
+        def exclusiveFor(self, item: GroceryListItem) -> bool: ...   # False, unless the source overrides it
         def load(self, item: GroceryListItem, outputWorkspace: WorkspaceName) -> SourcedData: ...
 
     class DataSourceRegistry:
         product: Product
         resolution: Resolution    # every source in the registry provides this product, at this resolution
         def ordered(self) -> list[DataSource]: ...   # in the order set by `dataSources.<product>.<resolution>`
+        def select(self, item: GroceryListItem) -> DataSource | None: ...   # see "Resolver"
 
 ``SourcedData`` holds the workspace name, the loader that was used, its resolution, the provenance chain,
-and, for derived data, the data that it was derived from (``derivedFrom``).
+for derived data, the data that it was derived from (``derivedFrom``), and any other workspaces that the
+source loaded with it, from the same file (``alsoLoaded``).
 
 ``NeutronDataSources`` builds the two registries, a resolver for each, and the shared cache.
-``GroceryService`` holds only that object (``neutronData``), and delegates its neutron-data fetches to
-it.  The registries are:
+``GroceryService`` holds that object (``neutronData``), and delegates its neutron-data fetches to it.
+(It also holds ``dataProducts`` and ``instrumentDonors``: see *Design: other data*.)  The registries are:
 
 =========================  ===========  ==========  =========
 native registry            provides     cacheable   exclusive
@@ -163,7 +166,13 @@ Resolver
 A ``NeutronDataResolver`` produces the data for an item from one registry, so at one resolution.
 ``NeutronDataSources`` has a resolver for each registry, and chooses one by the item's ``useLiteMode``.
 
-1. If an *exclusive* source is available for the item, it is the only source that may be used.  For a
+The registry selects the source (``DataSourceRegistry.select``), for this resolver and for the generic
+``DataResolver`` alike:
+
+1. If an *exclusive* source is available for the item, it is the only source that may be used.  An
+   exclusive source that the configuration does not list is a configuration error: the item requires it,
+   and no other source may stand in for it (for example, a registered run's data never silently comes from
+   its file).  For a
    lite-mode request, an exclusive native source must also exclude the lite-mode file: the lite
    registry treats ``LiteConversionSource`` as exclusive when its native registry has an exclusive
    source available for the item, so that the registered data is converted.
@@ -223,14 +232,15 @@ Design: other data
 ==================
 
 The same framework applies to the other kinds of data that ``GroceryService`` loads.  Each of these was
-a separate method, with its own check for a resident workspace, its own load, and its own cache.  This is
+(and the grouping, the reduction pixel mask and the monitor still are) a separate method, with its own
+check for a resident workspace, its own load, and its own cache.  This is
 done in two steps: first the calibration and normalization data, then the grouping, the reduction pixel
 mask and the monitor.
 
 Calibration and normalization
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-``DataProducts`` holds the registry and the resolver of each product, at each resolution that it has.  It
+``DataProducts`` holds the resolver (and so the registry) of each product, at each resolution that it has.  It
 is generic: it does not group the products by the workflow that uses them, and it does not decide which
 products there are.  ``GroceryService`` adds each product, with its sources and its cache
 (``_addDataProducts``), and holds the caches that it uses directly, such as ``normalizationCache``.  Any
@@ -251,13 +261,24 @@ normalization          ``normalizationVersion``                    one entry: th
   for the names of its workspaces: a record is not a product, and no source loads one.
 * **Named sources:** where the name of the workspace depends on where the data comes from (the calibration
   record, or the file that ``item.diffCalFilePath`` names), the source names it.  So the generic
-  ``DataResolver`` chooses the source first, asks it for the name, and then checks the cache: the reverse
-  of the neutron-data resolver, whose names do not depend on the source.  A source may have no such data
-  for an item (a calibration record without a mask): the result is then ``None``.
-* **One output per source:** the diffCal table and mask sources share an implementation, which runs
-  ``LoadCalibrationWorkspaces`` with only the one output requested.  So a ``diffcal_table`` fetch no longer
-  also loads the mask, and applying a diffraction calibration in ``_processNeutronDataCopy`` loads only the
-  table.
+  ``DataResolver`` chooses the source first, asks it to *locate* the data (a ``DataLocation``: the name,
+  and whatever the source looked up to find it), and then checks the cache: the reverse of the
+  neutron-data resolver, whose names do not depend on the source.  The source then loads from that
+  location, so that a record is read once per fetch.  A source may have no such data for an item (a
+  calibration record without a mask): the result is then ``None``.  The fetch of a product that is
+  required (the table, the normalization) raises an error instead (``DataProducts.resolveRequired``).
+* **The table and the mask are read together:** they are separate products, with separate sources, which
+  share an implementation.  The mask is generally needed whenever the table is, so the load of either one
+  runs ``LoadCalibrationWorkspaces`` once, for both (except one that is already in the ADS), and returns the
+  other as ``alsoLoaded``: it is tagged and cached with the same provenance.  So applying a diffraction
+  calibration in ``_processNeutronDataCopy`` also loads the mask, and a later mask fetch reuses it.  The
+  table is validated whenever it is loaded, including when it is loaded with the mask.
+* **A failed load is not reused:** a load that fails (for example, a table that fails validation) leaves
+  nothing in the ADS under the names it was loading, and a normalization whose processing fails is removed.
+  Otherwise, the next fetch would find the workspace resident, and reuse it as cached data.
+* **Caches:** the data-product caches are caches like the others.  ``GroceryService.getCachedWorkspaces``
+  includes the workspaces that they loaded, so ``clearADS`` keeps them unless it is asked to clear the
+  cache, and ``rebuildCache`` makes them consistent with the ADS.
 * **Native and lite share an implementation:** the native and lite sources of each product are one
   implementation, parameterized by resolution, which only selects which file the lookup finds.
 * **Instrument donor:** the calibration sources need an instrument donor.  The donor cache moves out of
@@ -271,9 +292,8 @@ normalization          ``normalizationVersion``                    one entry: th
 * **Boundary:** a source decides how a product is brought into the ADS.  *Which* file and version contain
   it is still decided by ``LocalDataService`` (including, on ``exp``, the read-only calibration failover),
   below the source layer.  The sources use only its interface -- ``readCalibrationRecord``,
-  ``readNormalizationRecord``, ``calibrationDataPath``, ``normalizationDataPath`` and
-  ``reductionDataPath`` -- and never an indexer, so a change to how a version is found is made in one
-  place.
+  ``readNormalizationRecord``, ``calibrationDataPath`` and ``normalizationDataPath`` -- and never an
+  indexer, so a change to how a version is found is made in one place.
 * ``fetchDefaultDiffCalTable`` is not a source: it generates a default table under its own name, and is
   never a fallback for an indexed table.
 

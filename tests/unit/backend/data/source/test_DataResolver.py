@@ -10,7 +10,7 @@ from snapred.backend.data.source.DataCache import ResidentDataCache, SingleEntry
 from snapred.backend.data.source.DataResolver import DataResolver
 from snapred.backend.data.source.DataSourceKind import DataSourceKind
 from snapred.backend.data.source.DataSourceRegistry import DataSourceRegistry
-from snapred.backend.data.source.NamedDataSource import NamedDataSource
+from snapred.backend.data.source.NamedDataSource import DataLocation, NamedDataSource
 from snapred.backend.data.source.Product import Product
 from snapred.backend.data.source.Resolution import Resolution
 from snapred.backend.data.source.WorkspaceOperations import WorkspaceOperations
@@ -22,7 +22,7 @@ P = Product.DIFFCAL_MASK
 
 
 class FakeSource(NamedDataSource):
-    def __init__(self, kind, name, exclusive=False, available=True, table=False):
+    def __init__(self, kind, name, exclusive=False, available=True, table=False, alsoLoads=None, fails=False):
         super().__init__(provides=Resolution.NATIVE, product=P)
         self._kind, self._name, self._exclusive, self._available, self._table = (
             kind,
@@ -31,7 +31,9 @@ class FakeSource(NamedDataSource):
             available,
             table,
         )
+        self._alsoLoads, self._fails = alsoLoads, fails
         self.loads = []
+        self.locates = 0
 
     @property
     def kind(self):
@@ -43,16 +45,25 @@ class FakeSource(NamedDataSource):
     def available(self, item):  # noqa: ARG002
         return self._available
 
-    def outputName(self, item):  # noqa: ARG002
-        return self._name
+    def locate(self, item):  # noqa: ARG002
+        self.locates += 1
+        return DataLocation(workspace=self._name) if self._name is not None else None
 
-    def load(self, item, outputWorkspace):  # noqa: ARG002
+    def loadFrom(self, item, location):  # noqa: ARG002
+        outputWorkspace = location.workspace
         self.loads.append(outputWorkspace)
         if self._table:
             CreateEmptyTableWorkspace(OutputWorkspace=outputWorkspace)
         else:
             CreateSingleValuedWorkspace(OutputWorkspace=outputWorkspace)
-        return self._sourced(outputWorkspace, f"load:{self.kind}")
+        alsoLoaded = []
+        if self._alsoLoads is not None:
+            CreateSingleValuedWorkspace(OutputWorkspace=self._alsoLoads)
+            alsoLoaded = [self._alsoLoads]
+        if self._fails:
+            # A partial result, as from a load whose validation fails.
+            raise RuntimeError("the load failed")
+        return self._sourced(outputWorkspace, f"load:{self.kind}", alsoLoaded=alsoLoaded)
 
 
 def item(useLiteMode=False) -> GroceryListItem:
@@ -78,7 +89,7 @@ def resolver(workspaceOps):
 
         def make(sources, order, cache=None):
             stack.enter_context(Config_override(f"dataSources.{P}.native", order))
-            registry = DataSourceRegistry(Resolution.NATIVE, sources, product=P)
+            registry = DataSourceRegistry(Resolution.NATIVE, sources, P)
             return DataResolver(registry, cache or ResidentDataCache(ops), ops)
 
         yield make
@@ -99,6 +110,8 @@ def test_first_available_source_loads_and_tags(workspaceOps, resolver):
     assert data.provenance == [K.CALIBRATION_VERSION]
     assert dataSource("ws_record") == "calibrationVersion"
     assert file.loads == []
+    # The data is located once per fetch.
+    assert record.locates == 1
 
 
 def test_exclusive_source_wins(workspaceOps, resolver):
@@ -107,6 +120,21 @@ def test_exclusive_source_wins(workspaceOps, resolver):
     workspaceOps[1].extend(["ws_record", "ws_file"])
     r = resolver([file, record], ["calibrationVersion", "calibrationFile"])
     assert r.resolve(item()).workspace == "ws_file"
+    assert record.loads == []
+
+
+def test_exclusive_source_not_configured_is_an_error(workspaceOps, resolver):
+    # The item requires the file source: the version source must not stand in for it.
+    record = FakeSource(K.CALIBRATION_VERSION, "ws_record")
+    file = FakeSource(K.CALIBRATION_FILE, "ws_file", exclusive=True)
+    workspaceOps[1].extend(["ws_record", "ws_file"])
+    r = resolver([file, record], ["calibrationVersion"])
+    with pytest.raises(
+        RuntimeError,
+        match=r"configuration error: the 'calibrationFile' source of native diffcalMask data is required "
+        r"for run '12345', but 'dataSources.diffcalMask.native' does not list it",
+    ):
+        r.resolve(item())
     assert record.loads == []
 
 
@@ -167,11 +195,89 @@ def test_single_entry_cache(workspaceOps, resolver):
     assert cache.cachedWorkspaces() == []
 
 
+def test_failed_load_is_not_reused(workspaceOps, resolver):
+    ops, created = workspaceOps
+    cache = ResidentDataCache(ops)
+    source = FakeSource(K.CALIBRATION_VERSION, "ws_partial", fails=True)
+    created.extend(["ws_partial", "ws_companion"])
+    r = resolver([source], ["calibrationVersion"], cache=cache)
+    with pytest.raises(RuntimeError, match=r"the load failed"):
+        r.resolve(item())
+    # The partial result is removed, and is not cached:
+    assert not mtd.doesExist("ws_partial")
+    assert cache.cachedWorkspaces() == []
+    # so that the next fetch loads it again, and fails again.
+    with pytest.raises(RuntimeError, match=r"the load failed"):
+        r.resolve(item())
+    assert source.loads == ["ws_partial", "ws_partial"]
+
+
+def test_failed_tag_removes_everything_that_was_loaded(workspaceOps, resolver):
+    ops, created = workspaceOps
+    cache = ResidentDataCache(ops)
+    source = FakeSource(K.CALIBRATION_VERSION, "ws_main", alsoLoads="ws_companion")
+    created.extend(["ws_main", "ws_companion"])
+    r = resolver([source], ["calibrationVersion"], cache=cache)
+    with mock.patch.object(r.provenance, "write", side_effect=RuntimeError("no tag")):
+        with pytest.raises(RuntimeError, match=r"no tag"):
+            r.resolve(item())
+    assert not mtd.doesExist("ws_main")
+    assert not mtd.doesExist("ws_companion")
+    assert cache.cachedWorkspaces() == []
+
+
+def test_also_loaded_is_tagged_and_cached(workspaceOps, resolver):
+    ops, created = workspaceOps
+    cache = ResidentDataCache(ops)
+    source = FakeSource(K.CALIBRATION_VERSION, "ws_main", alsoLoads="ws_companion")
+    created.extend(["ws_main", "ws_companion"])
+    r = resolver([source], ["calibrationVersion"], cache=cache)
+    data = r.resolve(item())
+    assert data.alsoLoaded == ["ws_companion"]
+    assert dataSource("ws_main") == dataSource("ws_companion") == "calibrationVersion"
+    assert set(cache.cachedWorkspaces()) == {"ws_main", "ws_companion"}
+
+
 def test_resident_cache_policy():
     ops = mock.Mock()
     ops.workspaceDoesExist.return_value = True
     cache = ResidentDataCache(ops)
+    # A resident workspace is reused, whether or not it was loaded through the cache:
     assert cache.contains("ws")
     cache.beforeLoad("ws")
+    assert cache.cachedWorkspaces() == []
+    # but only those that were loaded are its cached workspaces.
     cache.record("ws")
+    assert cache.cachedWorkspaces() == ["ws"]
+    ops.deleteWorkspaceUnconditional.assert_not_called()
+
+
+def test_resident_cache_discard_and_rebuild():
+    ops = mock.Mock()
+    cache = ResidentDataCache(ops)
+    cache.record("ws_1")
+    cache.record("ws_2")
+    cache.discard("ws_1")
+    ops.deleteWorkspaceUnconditional.assert_called_once_with("ws_1")
+    assert cache.cachedWorkspaces() == ["ws_2"]
+    ops.workspaceDoesExist.return_value = False
+    cache.rebuild()
+    assert cache.cachedWorkspaces() == []
+
+
+def test_single_entry_cache_discard_and_rebuild():
+    ops = mock.Mock()
+    cache = SingleEntryDataCache(ops)
+    cache.record("ws")
+    with pytest.raises(RuntimeError, match=r"holds 'ws': it cannot also hold 'ws_other'"):
+        cache.record("ws_other")
+    ops.workspaceDoesExist.return_value = True
+    cache.rebuild()
+    assert cache.cachedWorkspaces() == ["ws"]
+    ops.workspaceDoesExist.return_value = False
+    cache.rebuild()
+    assert cache.cachedWorkspaces() == []
+    cache.record("ws")
+    cache.discard("ws")
+    ops.deleteWorkspaceUnconditional.assert_called_once_with("ws")
     assert cache.cachedWorkspaces() == []

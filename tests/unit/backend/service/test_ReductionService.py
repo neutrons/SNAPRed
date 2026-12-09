@@ -23,6 +23,7 @@ from mantid.simpleapi import (
 )
 from mantid.testing import assert_almost_equal as assert_wksp_almost_equal
 from util.Config_helpers import Config_override
+from util.dao import DAOFactory
 from util.helpers import arrayFromMask, createCompatibleMask, maskFromArray
 from util.InstaEats import InstaEats
 from util.SculleryBoy import SculleryBoy
@@ -48,8 +49,6 @@ from snapred.backend.data.DataExportService import DataExportService
 from snapred.backend.data.DataFactoryService import DataFactoryService
 
 ## SNAPRed imports
-from snapred.backend.data.source.Product import Product
-from snapred.backend.data.source.Resolution import Resolution
 from snapred.backend.error.ContinueWarning import ContinueWarning
 from snapred.backend.error.RecoverableException import RecoverableException
 from snapred.backend.error.StateValidationException import StateValidationException
@@ -62,11 +61,17 @@ from snapred.meta.mantid.WorkspaceNameGenerator import WorkspaceNameGenerator as
 thisService = "snapred.backend.service.ReductionService."
 
 
-def mockNormcalRunNumber(groceryService, runNumber: str):
-    """The normalization records name this calibration run."""
-    for resolution in Resolution:
-        for source in groceryService.dataProducts.registry(Product.NORMALIZATION, resolution).sources.values():
-            source._normcalRunNumber = mock.Mock(return_value=runNumber)
+def mockNormcalRunNumber(testCase: unittest.TestCase, groceryService, runNumber: str):
+    """The normalization records name this calibration run (for the duration of the test)."""
+    patcher = mock.patch.object(
+        groceryService.dataService,
+        "readNormalizationRecord",
+        side_effect=lambda _runNumber, useLiteMode, _state, version: DAOFactory.normalizationRecord(
+            runNumber=runNumber, useLiteMode=useLiteMode, version=version
+        ),
+    )
+    patcher.start()
+    testCase.addCleanup(patcher.stop)
 
 
 class TestReductionService(unittest.TestCase):
@@ -236,7 +241,7 @@ class TestReductionService(unittest.TestCase):
         self.instance.dataFactoryService.getLatestApplicableNormalizationVersion = mock.Mock(return_value=1)
         self.instance.groceryService._processNeutronDataCopy = mock.Mock()
         self.instance.groceryService._validateWorkspaceInstrument = mock.Mock()
-        mockNormcalRunNumber(self.instance.groceryService, "123456")
+        mockNormcalRunNumber(self, self.instance.groceryService, "123456")
         self.instance.groceryService.mantidSnapper = mock.Mock()
         self.instance.groceryService.checkPixelMask = mock.Mock(return_value=True)
         self.instance._markWorkspaceMetadata = mock.Mock()
@@ -253,7 +258,7 @@ class TestReductionService(unittest.TestCase):
         self.instance.dataFactoryService.constructStateId = mock.Mock(return_value=("state", None))
         self.instance.groceryService._processNeutronDataCopy = mock.Mock()
         self.instance.groceryService._validateWorkspaceInstrument = mock.Mock()
-        mockNormcalRunNumber(self.instance.groceryService, "123456")
+        mockNormcalRunNumber(self, self.instance.groceryService, "123456")
         self.instance._markWorkspaceMetadata = mock.Mock()
         self.instance.groceryService.dataService.hasLiveDataConnection = mock.Mock(return_value=True)
 
@@ -283,7 +288,7 @@ class TestReductionService(unittest.TestCase):
         self.instance.dataFactoryService.getLatestApplicableNormalizationVersion = mock.Mock(return_value=1)
         self.instance.groceryService._processNeutronDataCopy = mock.Mock()
         self.instance.groceryService._validateWorkspaceInstrument = mock.Mock()
-        mockNormcalRunNumber(self.instance.groceryService, "123456")
+        mockNormcalRunNumber(self, self.instance.groceryService, "123456")
         self.instance._markWorkspaceMetadata = mock.Mock()
         self.instance.prepCombinedMask = mock.Mock(return_value=mock.sentinel.mask)
         self.request.continueFlags = ContinueWarning.Type.UNSET
@@ -376,7 +381,7 @@ class TestReductionService(unittest.TestCase):
         self.instance.dataFactoryService.constructStateId = mock.Mock(return_value=("state", None))
         self.instance.groceryService._processNeutronDataCopy = mock.Mock()
         self.instance.groceryService._validateWorkspaceInstrument = mock.Mock()
-        mockNormcalRunNumber(self.instance.groceryService, "123456")
+        mockNormcalRunNumber(self, self.instance.groceryService, "123456")
         self.instance.groceryService.getSNAPRedWorkspaceMetadata = mock.Mock(
             return_value=WorkspaceMetadata(
                 diffcalState=DiffcalStateMetadata.EXISTS,
@@ -502,7 +507,7 @@ class TestReductionService(unittest.TestCase):
             self.instance.dataFactoryService.normalizationExists = mock.Mock(return_value=True)
             self.instance.dataFactoryService.constructStateId = mock.Mock(return_value=("state", None))
             self.instance.groceryService._processNeutronDataCopy = mock.Mock()
-            mockNormcalRunNumber(self.instance.groceryService, "123456")
+            mockNormcalRunNumber(self, self.instance.groceryService, "123456")
             self.instance._markWorkspaceMetadata = mock.Mock()
 
             self.instance.fetchReductionGroupings = mock.Mock(

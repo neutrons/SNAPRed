@@ -49,6 +49,8 @@ from snapred.backend.dao.RunMetadata import RunMetadata
 from snapred.backend.dao.state import DetectorState
 from snapred.backend.dao.WorkspaceMetadata import UNSET, DiffcalStateMetadata, WorkspaceMetadata
 from snapred.backend.data.GroceryService import GroceryService
+from snapred.backend.data.source.Product import Product
+from snapred.backend.data.source.Resolution import Resolution
 from snapred.backend.error.AlgorithmException import AlgorithmException
 from snapred.backend.recipe.algorithm.MantidSnapper import MantidSnapper
 from snapred.meta.Config import Config, Resource
@@ -355,14 +357,6 @@ class TestGroceryService(unittest.TestCase):
         assert "some" in res
         assert ".nxs.h5" in res
 
-    def test_diffcal_table_filename(self):
-        # Test name generation for diffraction-calibration table filename
-        res = self.instance._createDiffCalTableFilepath(self.runNumber, self.useLiteMode, self.version, self.stateId)
-        assert self.difc_name in res
-        assert self.runNumber in res
-        assert wnvf.formatVersion(self.version) in res
-        assert ".h5" in res
-
     def test_neutron_workspacename_plain(self):
         """Test the creation of a plain nexus workspace name"""
         res = self.instance._createNeutronWorkspaceName(self.runNumber, False)
@@ -561,47 +555,6 @@ class TestGroceryService(unittest.TestCase):
         self.instance._createGroupingWorkspaceName.assert_not_called()
         assert self.instance._loadedGroupings == {key: wsname}
 
-    def test_updateInstrumentCacheFromADS_noop(self):
-        """ws is not in cache and not in ADS"""
-        runId = "555"
-        stateId = self.stateId
-        useLiteMode = True
-        key = self.instance._key(stateId, useLiteMode)
-        wsname = "_test_ws_"
-        self.instance._createRawNeutronWorkspaceName = mock.Mock(return_value=wsname)
-        assert self.instance.instrumentDonors.loadedInstruments == {}
-        assert not mtd.doesExist(wsname)
-        self.instance._updateInstrumentCacheFromADS(runId, useLiteMode, key)
-        assert self.instance.instrumentDonors.loadedInstruments == {}
-        assert not mtd.doesExist(wsname)
-
-    def test_updateInstrumentCacheFromADS_both(self):
-        """ws is in cache and in ADS"""
-        runId = "555"
-        stateId = self.stateId
-        useLiteMode = True
-        key = self.instance._key(stateId, useLiteMode)
-        wsname = "_test_ws_"
-        self.instance._createRawNeutronWorkspaceName = mock.Mock(return_value=wsname)
-        self.instance.instrumentDonors.loadedInstruments[key] = wsname
-        self.create_dumb_workspace(wsname)
-        assert mtd.doesExist(wsname)
-        self.instance._updateInstrumentCacheFromADS(runId, useLiteMode, key)
-        assert self.instance.instrumentDonors.loadedInstruments == {key: wsname}
-
-    def test_updateInstrumentCacheFromADS_cache_no_ADS(self):
-        """ws is in cache but not ADS"""
-        runId = "555"
-        stateId = self.stateId
-        useLiteMode = True
-        key = self.instance._key(stateId, useLiteMode)
-        wsname = "_test_ws_"
-        self.instance._createRawNeutronWorkspaceName = mock.Mock(return_value=wsname)
-        self.instance.instrumentDonors.loadedInstruments[key] = wsname
-        assert not mtd.doesExist(wsname)
-        self.instance._updateInstrumentCacheFromADS(runId, useLiteMode, key)
-        assert self.instance.instrumentDonors.loadedInstruments == {}
-
     def test_rebuildNeutronCache(self):
         """Test the correct behavior of the rebuildNeutronCache method"""
         runId = "555"
@@ -628,7 +581,6 @@ class TestGroceryService(unittest.TestCase):
         useLiteMode = True
         key = self.instance._key(stateId, useLiteMode)
         wsname = "_test_ws_"
-        self.instance._createRawNeutronWorkspaceName = mock.Mock(return_value=wsname)
         self.instance.instrumentDonors.loadedInstruments[key] = wsname
         self.instance.rebuildInstrumentCache()
         assert self.instance.instrumentDonors.loadedInstruments == {}
@@ -639,7 +591,6 @@ class TestGroceryService(unittest.TestCase):
         runId = "555"
         useLiteMode = True
         wsname = "_test_ws_"
-        self.instance._createRawNeutronWorkspaceName = mock.Mock(return_value=wsname)
         key = (runId, useLiteMode)
         self.instance.neutronData.cache.loadedRuns[key] = 1
         self.instance._loadedGroupings[self.instance._key(groupingScheme, runId, useLiteMode)] = wsname
@@ -650,26 +601,26 @@ class TestGroceryService(unittest.TestCase):
         assert self.instance.instrumentDonors.loadedInstruments == {}
 
     def test_clearLiveDataCache(self):
-        self.instance._createRawNeutronWorkspaceName = mock.Mock(
-            side_effect=lambda runNumber, useLiteMode: f"_test_ws_{runNumber}_{useLiteMode}"
-        )
-        self.instance.deleteWorkspaceUnconditional = mock.Mock()
+        # The neutron-data cache deletes through the shared `WorkspaceOperations`.
+        self.instance.workspaceOps.deleteWorkspaceUnconditional = mock.Mock()
         startKeys = [("23456", True), ("23457", False), ("23458", True)]
         startRunCache = {k: 0 for k in startKeys}
         for useLiteMode in (True, False):
+            self.instance.workspaceOps.deleteWorkspaceUnconditional.reset_mock()
             runNumbers = ("12345", "12346", "12347", "12348", "12349")
             keys = [(runNumber, useLiteMode) for runNumber in runNumbers]
             self.instance.neutronData.cache.loadedRuns = startRunCache.copy()
             self.instance.neutronData.cache.loadedRuns.update({k: 0 for k in keys})
 
-            self.instance.neutronData.cache.uncacheableKeys = keys
+            # A copy: the cache empties its own list.
+            self.instance.neutronData.cache.uncacheableKeys = list(keys)
             self.instance.clearLiveDataCache()
             assert self.instance.neutronData.cache.uncacheableKeys == []
             assert self.instance.neutronData.cache.loadedRuns == startRunCache
-            for k in keys:
-                self.instance.deleteWorkspaceUnconditional.assert_called_with(
-                    self.instance._createRawNeutronWorkspaceName(*k)
-                )
+            self.instance.workspaceOps.deleteWorkspaceUnconditional.assert_has_calls(
+                [mock.call(self.instance._createRawNeutronWorkspaceName(*k)) for k in keys], any_order=True
+            )
+            assert self.instance.workspaceOps.deleteWorkspaceUnconditional.call_count == len(keys)
 
     def test_workspaceTagFunctions(self):
         wsname = mtd.unique_name(prefix="testWorkspaceTags_")
@@ -992,7 +943,8 @@ class TestGroceryService(unittest.TestCase):
         # Test of workspace type "normalization" as `Input` argument in the `GroceryList`:
         #   workspace already in ADS
         self.instance.grocer = mock.Mock()
-        self.instance.dataService.normalizationIndexer = self.mockIndexer()
+        self.instance.dataService.readNormalizationRecord = mock.Mock(return_value=mock.Mock(runNumber=self.runNumber1))
+        self.instance.dataService.normalizationDataPath = mock.Mock(return_value=Path("/norm"))
         self.instance._processNeutronDataCopy = mock.Mock()
         groceryList = (
             GroceryListItem.builder().native().normalization(self.runNumber1, "stateId", self.version).buildList()
@@ -1146,8 +1098,6 @@ class TestGroceryService(unittest.TestCase):
         )
 
     def test_fetch_instrument_donor_cached(self):
-        self.instance._updateNeutronCacheFromADS = mock.Mock()
-        self.instance._updateInstrumentCacheFromADS = mock.Mock()
         self.instance.neutronData.cache.loadedRuns = {}
         self.instance.instrumentDonors.loadedInstruments = {(self.stateId, self.useLiteMode): self.sampleWS}
         testWS = self.instance._fetchInstrumentDonor(self.runNumber, self.useLiteMode)
@@ -1155,8 +1105,6 @@ class TestGroceryService(unittest.TestCase):
 
     def test_fetch_instrument_donor_empty_instrument(self):
         self.instance.dataService.generateStateId = mock.Mock(return_value=(self.stateId2, self.detectorState2))
-        self.instance._updateNeutronCacheFromADS = mock.Mock()
-        self.instance._updateInstrumentCacheFromADS = mock.Mock()
         self.instance.neutronData.cache.loadedRuns = {}
         self.instance.instrumentDonors.loadedInstruments = {}
         testWS = self.instance._fetchInstrumentDonor(self.runNumber, self.useLiteMode)
@@ -1186,20 +1134,10 @@ class TestGroceryService(unittest.TestCase):
 
     def test_fetch_instrument_donor_empty_instrument_is_cached(self):
         self.instance.dataService.generateStateId = mock.Mock(return_value=(self.stateId2, self.detectorState2))
-        self.instance._updateNeutronCacheFromADS = mock.Mock()
-        self.instance._updateInstrumentCacheFromADS = mock.Mock()
         self.instance.neutronData.cache.loadedRuns = {}
         self.instance.instrumentDonors.loadedInstruments = {}
         testWS = self.instance._fetchInstrumentDonor(self.runNumber, self.useLiteMode)
         assert self.instance.instrumentDonors.loadedInstruments == {(self.stateId2, self.useLiteMode): testWS}
-
-    def test_update_instrument_cache_from_ADS_cache_del(self):
-        testWSName = "not_any_workspace"
-        self.instance._createRawNeutronWorkspaceName = mock.Mock(return_value=testWSName)
-        key = self.instance._key(self.stateId, self.useLiteMode)
-        self.instance.instrumentDonors.loadedInstruments = {key: testWSName}
-        self.instance._updateInstrumentCacheFromADS(self.runNumber, self.useLiteMode, key)
-        assert self.instance.instrumentDonors.loadedInstruments == {}
 
     def test_fetchCompatibleMask(self):
         # Add an actual instrument state to the sample workspace
@@ -1382,6 +1320,71 @@ class TestGroceryService(unittest.TestCase):
             assert not mtd.doesExist(oldName)
         for newName in newNames:
             assert mtd.doesExist(newName)
+
+    def test_getCachedWorkspaces_includes_the_data_products(self):
+        # The calibration and normalization caches are caches like the others.
+        tableCache = self.instance.dataProducts.resolver(Product.DIFFCAL_TABLE, Resolution.NATIVE).cache
+        tableCache.record("table")
+        self.instance.normalizationCache.record("normalization")
+        assert set(self.instance.getCachedWorkspaces()) == {"table", "normalization"}
+
+    def test_rebuildCache_includes_the_data_products(self):
+        tableCache = self.instance.dataProducts.resolver(Product.DIFFCAL_TABLE, Resolution.NATIVE).cache
+        tableCache.record("not_in_the_ADS")
+        self.instance.normalizationCache.record("not_in_the_ADS_either")
+        self.instance.rebuildCache()
+        assert self.instance.getCachedWorkspaces() == []
+
+    def test_clearADS_and_the_data_products(self):
+        tableCache = self.instance.dataProducts.resolver(Product.DIFFCAL_TABLE, Resolution.NATIVE).cache
+        # `clearADS` clears the workspaces that are not hidden.
+        table, normalization = "test_cached_table", "test_cached_normalization"
+        for ws in (table, normalization):
+            self.create_dumb_workspace(ws)
+        tableCache.record(table)
+        self.instance.normalizationCache.record(normalization)
+        self.instance.clearADS(exclude=self.exclude)
+        assert mtd.doesExist(table)
+        assert mtd.doesExist(normalization)
+        self.instance.clearADS(exclude=self.exclude, clearCache=True)
+        assert not mtd.doesExist(table)
+        assert not mtd.doesExist(normalization)
+        assert self.instance.getCachedWorkspaces() == []
+
+    def test_lookupDiffcalRunNumber(self):
+        record = mock.Mock(runNumber="12300")
+        with mock.patch.object(self.instance.dataService, "readCalibrationRecord", return_value=record) as read:
+            assert self.instance._lookupDiffcalRunNumber("12345", True, "stateId", 3) == "12300"
+        read.assert_called_once_with("12345", True, "stateId", 3)
+
+    def test_lookupDiffcalRunNumber_no_record(self):
+        with mock.patch.object(self.instance.dataService, "readCalibrationRecord", return_value=None):
+            with pytest.raises(RuntimeError, match=r"Could not find calibration record for run 12345 and version 3"):
+                self.instance._lookupDiffcalRunNumber("12345", True, "stateId", 3)
+
+    def test_fetch_grocery_list_diffcal_output_reads_the_record_of_the_run(self):
+        # The output is named for the calibration run of the record, which is read for the item's run.
+        item = (
+            GroceryListItem.builder()
+            .native()
+            .diffcal_output("stateId", self.version)
+            .unit(wng.Units.TOF)
+            .group(wng.Groups.UNFOC)
+            .build()
+        )
+        item.runNumber = self.runNumber1
+        self.instance._lookupDiffcalRunNumber = mock.Mock(return_value="12300")
+        self.instance.fetchWorkspace = mock.Mock(return_value={"result": True, "loader": "LoadNexus", "workspace": "w"})
+        self.instance.fetchGroceryList([item])
+        self.instance._lookupDiffcalRunNumber.assert_called_once_with(
+            self.runNumber1, item.useLiteMode, item.state, self.version
+        )
+        diffcalItem = item.model_copy(update={"runNumber": "12300"})
+        self.instance.fetchWorkspace.assert_called_once_with(
+            self.instance._createDiffCalOutputWorkspaceFilename(diffcalItem),
+            self.instance._createDiffCalOutputWorkspaceName(diffcalItem),
+            loader="LoadNexus",
+        )
 
     def test_clearADS(self):
         rawWsName = self.instance._createRawNeutronWorkspaceName(0, "a")

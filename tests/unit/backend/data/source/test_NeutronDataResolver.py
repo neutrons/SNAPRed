@@ -13,16 +13,17 @@ from snapred.backend.data.source.DataSourceRegistry import DataSourceRegistry
 from snapred.backend.data.source.LiteConversionSource import LiteConversionSource
 from snapred.backend.data.source.NeutronDataCache import NeutronDataCache
 from snapred.backend.data.source.NeutronDataResolver import NeutronDataResolver
+from snapred.backend.data.source.Product import Product
 from snapred.backend.data.source.Resolution import Resolution
 
-ThisModule = "snapred.backend.data.source.NeutronDataResolver."
+ThisModule = "snapred.backend.data.source.ProvenanceTags."
 RUN_NUMBER = "12345"
 K = DataSourceKind
 
 
 class FakeSource(DataSource):
     def __init__(self, kind, provides, available=True, cacheable=True, exclusive=False):
-        super().__init__(provides=provides)
+        super().__init__(provides=provides, product=Product.NEUTRON)
         self._kind = kind
         self._available = available
         self._exclusive = exclusive
@@ -83,7 +84,7 @@ class Harness:
         # The lite-mode conversion is the real one, without the conversion itself:
         #   it obtains its native data from the native sources.
         self.nativeSources = DataSourceRegistry(
-            Resolution.NATIVE, [s for s in sources if s.provides == Resolution.NATIVE]
+            Resolution.NATIVE, [s for s in sources if s.provides == Resolution.NATIVE], Product.NEUTRON
         )
         self.liteConversion = LiteConversionSource(self.nativeSources, self.cache, self.workspaceOps)
 
@@ -94,7 +95,9 @@ class Harness:
         self.liteConversion._convert = mock.Mock(side_effect=convert)
         self.sources[K.LITE_CONVERSION] = self.liteConversion
         self.liteSources = DataSourceRegistry(
-            Resolution.LITE, [s for s in sources if s.provides == Resolution.LITE] + [self.liteConversion]
+            Resolution.LITE,
+            [s for s in sources if s.provides == Resolution.LITE] + [self.liteConversion],
+            Product.NEUTRON,
         )
         self.resolver = NeutronDataResolver(self.nativeSources, self.cache, self.workspaceOps)
         self.liteResolver = NeutronDataResolver(self.liteSources, self.cache, self.workspaceOps)
@@ -326,8 +329,14 @@ def test_exclusive_native_source_excludes_the_lite_file(harness):
 @pytest.mark.parametrize(
     "harness", [{"sources": standardSources(registered=True), "native": ("nexusFile", "live")}], indirect=True
 )
-def test_exclusive_source_not_configured_is_not_used(harness):
-    assert harness.resolver.resolve(item()).provenance == [K.NEXUS_FILE]
+def test_exclusive_source_not_configured_is_an_error(harness):
+    # The run's registered workspace must not be silently replaced by its file.
+    with pytest.raises(
+        RuntimeError,
+        match=r"configuration error: the 'registered' source of native neutron data is required for run '12345', "
+        r"but 'dataSources.neutron.native' does not list it",
+    ):
+        harness.resolver.resolve(item())
     assert not harness.liteConversion.exclusiveFor(item(True))
 
 

@@ -9,6 +9,7 @@ from snapred.backend.data.source.DataSourceKind import DataSourceKind
 from snapred.backend.data.source.DataSourceRegistry import DataSourceRegistry
 from snapred.backend.data.source.LiteConversionSource import LiteConversionSource
 from snapred.backend.data.source.NeutronDataCache import NeutronDataCache
+from snapred.backend.data.source.Product import Product
 from snapred.backend.data.source.Resolution import Resolution
 from snapred.backend.data.source.SourcedData import SourcedData
 
@@ -39,7 +40,7 @@ def nativeData(*kinds) -> SourcedData:
 
 
 def nativeSources():
-    return DataSourceRegistry(Resolution.NATIVE, [])
+    return DataSourceRegistry(Resolution.NATIVE, [], Product.NEUTRON)
 
 
 def source(workspaceOps=None) -> LiteConversionSource:
@@ -65,7 +66,9 @@ def test_native_resolver_uses_the_native_sources():
 
 def test_requires_native_sources():
     with pytest.raises(RuntimeError, match="requires native sources, not lite"):
-        LiteConversionSource(DataSourceRegistry(Resolution.LITE, []), NeutronDataCache(mock.Mock()), mock.Mock())
+        LiteConversionSource(
+            DataSourceRegistry(Resolution.LITE, [], Product.NEUTRON), NeutronDataCache(mock.Mock()), mock.Mock()
+        )
 
 
 @pytest.mark.parametrize(

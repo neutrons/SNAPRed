@@ -42,6 +42,16 @@ def test_cached_neutron_data_is_the_donor(donors):
     assert donors.loadedInstruments == {(STATE_ID, False): raw}
 
 
+def test_cached_neutron_data_replaces_a_deleted_donor(donors):
+    # A donor that no longer exists is dropped: the cached neutron data of the run then becomes the donor.
+    raw = donors.neutronDataCache.rawWorkspace(RUN_NUMBER, False)
+    CreateSingleValuedWorkspace(OutputWorkspace=raw)
+    donors.neutronDataCache.loadedRuns[(RUN_NUMBER, False)] = 0
+    donors.loadedInstruments[(STATE_ID, False)] = "deleted_donor"
+    assert donors.fetch(RUN_NUMBER, False) == raw
+    assert donors.loadedInstruments == {(STATE_ID, False): raw}
+
+
 def test_cached_donor_is_reused(donors):
     ws = mtd.unique_hidden_name()
     CreateSingleValuedWorkspace(OutputWorkspace=ws)

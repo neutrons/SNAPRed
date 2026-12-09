@@ -1,12 +1,13 @@
 import json
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional, Tuple
+from typing import Optional
 
 from snapred.backend.dao.indexing.Versioning import VERSION_START, Version, VersionState
 from snapred.backend.dao.ingredients import GroceryListItem
 from snapred.backend.data.source.DataSourceKind import DataSourceKind
 from snapred.backend.data.source.InstrumentDonors import InstrumentDonors
-from snapred.backend.data.source.NamedDataSource import NamedDataSource
+from snapred.backend.data.source.NamedDataSource import DataLocation, NamedDataSource
 from snapred.backend.data.source.Product import Product
 from snapred.backend.data.source.Resolution import Resolution
 from snapred.backend.data.source.SourcedData import SourcedData
@@ -56,13 +57,28 @@ def validateCalibrationTable(workspaceOps: WorkspaceOperations, useLiteMode: boo
         )
 
 
+@dataclass(frozen=True)
+class CalibrationLocation(DataLocation):
+    """
+    A diffraction calibration's file, and the names of its table and its mask (if any).
+    `workspace` is the one of these that was asked for.
+    """
+
+    filePath: Path
+    table: WorkspaceName
+    mask: Optional[WorkspaceName]
+
+
 class CalibrationWorkspaceSource(NamedDataSource):
     """
     A diffraction-calibration table, or its mask, from a calibration file.
 
-    The table and the mask are in the same file, but each is a separate product, with its own source:
-    `LoadCalibrationWorkspaces` is asked for the one output only.  Native and lite mode share this
-    implementation: the resolution only selects which file is found.
+    The table and the mask are in the same file, and each is a separate product, with its own source.  The
+    mask is generally needed whenever the table is, so the file is read once for both: the load of either
+    one also loads the other (unless it is already in the ADS), as `SourcedData.alsoLoaded`.  The table is
+    validated whenever it is loaded, including when it is loaded with the mask.
+
+    Native and lite mode share this implementation: the resolution only selects which file is found.
     """
 
     def __init__(
@@ -84,40 +100,64 @@ class CalibrationWorkspaceSource(NamedDataSource):
     def isTable(self) -> bool:
         return self.product == Product.DIFFCAL_TABLE
 
-    def _loadFromFile(self, item: GroceryListItem, filename: str, workspace: WorkspaceName) -> SourcedData:
-        # Unless overridden: use a cached workspace as the instrument donor.
+    def _location(self, filePath: Path, table: WorkspaceName, mask: Optional[WorkspaceName]) -> Optional[DataLocation]:
+        workspace = table if self.isTable else mask
+        if workspace is None:
+            return None
+        return CalibrationLocation(workspace=workspace, filePath=filePath, table=table, mask=mask)
+
+    def loadFrom(self, item: GroceryListItem, location: CalibrationLocation) -> SourcedData:
+        # The other workspace of the file is loaded with this one, unless it is already in the ADS.
+        companion = location.mask if self.isTable else location.table
+        if companion is not None and self.workspaceOps.workspaceDoesExist(companion):
+            companion = None
+        table = location.workspace if self.isTable else companion
+        mask = companion if self.isTable else location.workspace
+
+        # Unless overridden, an instrument donor in the instrument state of the run is used:
+        #   a cached workspace, or a new empty-instrument workspace (see `InstrumentDonors.fetch`).
         instrumentPropertySource, instrumentSource = (
             ("InstrumentDonor", self.instrumentDonors.fetch(item.runNumber, item.useLiteMode))
             if not item.instrumentPropertySource
             else (item.instrumentPropertySource, item.instrumentSource)
         )
-        logger.debug(f"Loading {self.product} from {filename} for run {item.runNumber}, lite mode {item.useLiteMode}")
-        data = self.grocer.executeRecipe(
-            filename=filename,
-            # The 'workspace' property must be a `MatrixWorkspace`: so it is the mask, or nothing.
-            workspace="" if self.isTable else workspace,
-            loader=LOADER,
-            instrumentPropertySource=instrumentPropertySource,
-            instrumentSource=instrumentSource,
-            loaderArgs=json.dumps(
-                {
-                    "CalibrationTable": workspace if self.isTable else "",
-                    "MaskWorkspace": "" if self.isTable else workspace,
-                }
-            ),
+        logger.debug(
+            f"Loading {self.product} from {location.filePath} for run {item.runNumber}, lite mode {item.useLiteMode}"
         )
-        if self.isTable:
-            validateCalibrationTable(self.workspaceOps, item.useLiteMode, workspace)
-        return self._sourced(workspace, data["loader"])
+        try:
+            data = self.grocer.executeRecipe(
+                filename=str(location.filePath),
+                # The 'workspace' property must be a `MatrixWorkspace`: so it is the mask, or nothing.
+                workspace=mask if mask is not None else "",
+                loader=LOADER,
+                instrumentPropertySource=instrumentPropertySource,
+                instrumentSource=instrumentSource,
+                loaderArgs=json.dumps(
+                    {
+                        "CalibrationTable": table if table is not None else "",
+                        "MaskWorkspace": mask if mask is not None else "",
+                    }
+                ),
+            )
+            if table is not None:
+                validateCalibrationTable(self.workspaceOps, item.useLiteMode, table)
+        except Exception:
+            # The workspace that was asked for is removed by the resolver: the companion is removed here.
+            if companion is not None:
+                self.workspaceOps.deleteWorkspaceUnconditional(companion)
+            raise
+        return self._sourced(
+            location.workspace, data["loader"], alsoLoaded=[companion] if companion is not None else None
+        )
 
 
 class CalibrationVersionSource(CalibrationWorkspaceSource):
     """
-    The table, or the mask, of the calibration version that the item names, from that version's directory.
+    The table, or the mask, of a calibration version, from that version's directory.
 
-    The item's version, or the latest version that applies to its run, is used.  The version's calibration
-    record, read by the data service, gives the names of the table and the mask, and so
-    the name of their file.  The record itself is not a product of this source.
+    The item's version (`diffCalVersion`) is used; if it is not set, the latest version that applies to the
+    item's run.  The version's calibration record, read by the data service, gives the names of the table and
+    the mask, and so the name of their file.  The record itself is not a product of this source.
     """
 
     def __init__(self, product: Product, resolution: Resolution, dataService, grocer, workspaceOps, instrumentDonors):
@@ -129,17 +169,17 @@ class CalibrationVersionSource(CalibrationWorkspaceSource):
         return DataSourceKind.CALIBRATION_VERSION
 
     def available(self, item: GroceryListItem) -> bool:  # noqa: ARG002
-        # A missing record is reported by the lookup.
+        # A missing record is reported by `locate`.
         return True
 
     @staticmethod
     def _firstWorkspaceOfType(workspaces, wsType: WorkspaceType) -> Optional[WorkspaceName]:
-        # `CalibrationRecord.workspaces: Dict[WorkspaceType, List[WorkspaceName]]`
-        names = next((names for key, names in workspaces.items() if key == wsType), None)
+        # `CalibrationRecord.workspaces: Dict[WorkspaceType, List[WorkspaceName]]`.
+        #   `WorkspaceType` is a `StrEnum`: a plain `str` key (as from `use_enum_values`) is found as well.
+        names = workspaces.get(wsType)
         return names[0] if names else None
 
-    def _lookup(self, item: GroceryListItem) -> Tuple[int, str, WorkspaceName, Optional[WorkspaceName]]:
-        """The version, the calibration run number, and the table and mask names in the record."""
+    def locate(self, item: GroceryListItem) -> Optional[DataLocation]:
         # Without a version, the latest version that applies to the run is used.
         version = item.diffCalVersion if isinstance(item.diffCalVersion, int) else VersionState.LATEST
         record = self.dataService.readCalibrationRecord(item.runNumber, item.useLiteMode, item.state, version)
@@ -151,24 +191,16 @@ class CalibrationVersionSource(CalibrationWorkspaceSource):
             raise RuntimeError(f"Could not find any table workspaces in calibration record for run: '{item.runNumber}'")
         # A mask workspace is optional.
         mask = self._firstWorkspaceOfType(record.workspaces, WorkspaceType.DIFFCAL_MASK)
-        return version, record.runNumber, table, mask
 
-    def outputName(self, item: GroceryListItem) -> Optional[WorkspaceName]:
-        _, _, table, mask = self._lookup(item)
-        return table if self.isTable else mask
-
-    def load(self, item: GroceryListItem, outputWorkspace: WorkspaceName) -> SourcedData:
-        version, diffcalRunNumber, table, _ = self._lookup(item)
         directory = self.dataService.calibrationDataPath(item.useLiteMode, item.state, version)
-        expectedTable = diffCalTableName(diffcalRunNumber, version)
+        expectedTable = diffCalTableName(record.runNumber, version)
         if table != expectedTable:
             raise ValueError(
                 f"Workspace name {table} does not match the expected diffcal table workspace name "
-                f"for run {diffcalRunNumber} (i.e. {expectedTable}), path: {directory}"
+                f"for run {record.runNumber} (i.e. {expectedTable}), path: {directory}"
             )
         # The table and the mask are in the same file, named for the table.
-        filename = Path(directory) / (table + diffCalTableExtension())
-        return self._loadFromFile(item, str(filename), outputWorkspace)
+        return self._location(Path(directory) / (table + diffCalTableExtension()), table, mask)
 
 
 class CalibrationFileSource(CalibrationWorkspaceSource):
@@ -191,9 +223,7 @@ class CalibrationFileSource(CalibrationWorkspaceSource):
     def available(self, item: GroceryListItem) -> bool:
         return self.exclusiveFor(item)
 
-    def outputName(self, item: GroceryListItem) -> Optional[WorkspaceName]:
-        table = Path(item.diffCalFilePath).stem
-        return table if self.isTable else f"{table}{self.MASK_SUFFIX}"
-
-    def load(self, item: GroceryListItem, outputWorkspace: WorkspaceName) -> SourcedData:
-        return self._loadFromFile(item, str(Path(item.diffCalFilePath).resolve()), outputWorkspace)
+    def locate(self, item: GroceryListItem) -> Optional[DataLocation]:
+        filePath = Path(item.diffCalFilePath)
+        table = filePath.stem
+        return self._location(filePath.resolve(), table, f"{table}{self.MASK_SUFFIX}")

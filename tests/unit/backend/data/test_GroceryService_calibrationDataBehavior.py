@@ -15,6 +15,7 @@ internal structure can be changed without changing them.
 from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 import pytest
 from mantid.dataobjects import MaskWorkspace
@@ -214,8 +215,16 @@ class TestDiffCalTable:
         workspace = harness.fetch(harness.item("diffcal_table", useLiteMode, diffCalVersion=VERSION))
         assert workspace == tableName()
         assert mtd[workspace].rowCount() == harness.sampleData.pixelCount
-        # Only the table is loaded: the mask in the same file is a separate product.
-        assert calibrationWorkspaces() == {tableName()}
+        # The mask is a separate product, but it is read from the same file, with the table.
+        assert calibrationWorkspaces() == {tableName(), maskName()}
+        assert dataSource(maskName()) == "calibrationVersion"
+
+    def test_the_mask_is_loaded_with_the_table(self, harness):
+        path = harness.addDiffCal()
+        harness.fetch(harness.item("diffcal_table", diffCalVersion=VERSION))
+        path.unlink()
+        # The file is not read again for the mask.
+        assert harness.fetch(harness.item("diffcal_mask", diffCalVersion=VERSION)) == maskName()
 
     def test_cached(self, harness):
         path = harness.addDiffCal()
@@ -233,6 +242,11 @@ class TestDiffCalTable:
     def test_invalid_table(self, harness):
         harness.addDiffCal()
         with Config_override("instrument.native.pixelResolution", harness.sampleData.pixelCount + 1):
+            with pytest.raises(RuntimeError, match=r"Expected 17 rows for the native resolution"):
+                harness.fetch(harness.item("diffcal_table", diffCalVersion=VERSION))
+            # Nothing that failed validation is left, to be reused as cached data:
+            assert calibrationWorkspaces() == set()
+            # so a second fetch fails as well.
             with pytest.raises(RuntimeError, match=r"Expected 17 rows for the native resolution"):
                 harness.fetch(harness.item("diffcal_table", diffCalVersion=VERSION))
 
@@ -261,8 +275,15 @@ class TestDiffCalMask:
         assert workspace == maskName()
         assert isinstance(mtd[workspace], MaskWorkspace)
         assert dataSource(workspace) == "calibrationVersion"
-        # Only the mask is loaded.
-        assert calibrationWorkspaces() == {maskName()}
+        # The table is read from the same file, with the mask.
+        assert calibrationWorkspaces() == {maskName(), tableName()}
+
+    def test_the_table_is_validated_with_the_mask(self, harness):
+        harness.addDiffCal()
+        with Config_override("instrument.native.pixelResolution", harness.sampleData.pixelCount + 1):
+            with pytest.raises(RuntimeError, match=r"Expected 17 rows for the native resolution"):
+                harness.fetch(harness.item("diffcal_mask", diffCalVersion=VERSION))
+        assert calibrationWorkspaces() == set()
 
     def test_cached(self, harness):
         path = harness.addDiffCal()
@@ -323,6 +344,19 @@ class TestNormalization:
         workspace = harness.fetch(harness.item("normalization", normCalVersion=VERSION, diffCalVersion=VERSION))
         assert mtd.doesExist(workspace)
         assert mtd.doesExist(tableName())
+
+    def test_failed_processing_is_not_reused(self, harness):
+        harness.addNormalization()
+        item = harness.item("normalization", normCalVersion=VERSION)
+        with mock.patch.object(harness.service, "_processNeutronDataCopy", side_effect=RuntimeError("no processing")):
+            with pytest.raises(RuntimeError, match=r"no processing"):
+                harness.fetch(item)
+        # The unprocessed data is not left to be reused as cached data.
+        assert not mtd.doesExist(normalizationName())
+        assert harness.service.normalizationCache.cachedWorkspaces() == []
+        workspace = harness.fetch(item)
+        bounds = DAOFactory.calibrationParameters().instrumentState.particleBounds.tof
+        assert mtd[workspace].getTofMin() >= bounds.minimum
 
     def test_no_record(self, harness):
         with pytest.raises(RuntimeError, match=r"Could not find normalization record"):

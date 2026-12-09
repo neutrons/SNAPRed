@@ -66,7 +66,9 @@ def test_no_record():
 def test_no_version():
     src, dataService, _ = source()
     noVersion = item().model_copy(update={"normCalVersion": None})
-    with pytest.raises(RuntimeError, match=r"Could not find normalization record for run 12345 and version None"):
+    with pytest.raises(
+        RuntimeError, match=r"A normalization version is required, to fetch the normalization for run 12345"
+    ):
         src.outputName(noVersion)
     dataService.readNormalizationRecord.assert_not_called()
 
@@ -83,3 +85,19 @@ def test_load(hidden):
     )
     assert data.workspace == name(hidden)
     assert data.provenance == [DataSourceKind.NORMALIZATION_VERSION]
+
+
+def test_the_record_is_read_once_per_load():
+    # The location carries what was looked up: the load does not read the record again.
+    src, dataService, grocer = source()
+    location = src.locate(item())
+    assert location.workspace == name(False)
+    src.loadFrom(item(), location)
+    dataService.readNormalizationRecord.assert_called_once_with(RUN, True, "s", VERSION)
+    assert grocer.executeRecipe.call_args.kwargs["filename"] == str(location.filePath)
+
+
+def test_load_of_another_workspace_is_rejected():
+    src, _, _ = source()
+    with pytest.raises(RuntimeError, match=r"names its own workspace for run '12345': it cannot load 'other'"):
+        src.load(item(), "other")

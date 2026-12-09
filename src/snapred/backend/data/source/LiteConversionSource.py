@@ -5,6 +5,7 @@ from snapred.backend.data.source.DataSourceKind import DataSourceKind
 from snapred.backend.data.source.DataSourceRegistry import DataSourceRegistry
 from snapred.backend.data.source.NeutronDataCache import NeutronDataCache
 from snapred.backend.data.source.NeutronDataResolver import NeutronDataResolver
+from snapred.backend.data.source.Product import Product
 from snapred.backend.data.source.Resolution import Resolution
 from snapred.backend.data.source.SourcedData import SourcedData
 from snapred.backend.data.source.WorkspaceOperations import WorkspaceOperations
@@ -27,7 +28,7 @@ class LiteConversionSource(DataSource):
     """
 
     def __init__(self, nativeSources: DataSourceRegistry, cache: NeutronDataCache, workspaceOps: WorkspaceOperations):
-        super().__init__(provides=Resolution.LITE)
+        super().__init__(provides=Resolution.LITE, product=Product.NEUTRON)
         if nativeSources.resolution != Resolution.NATIVE:
             raise RuntimeError(
                 f"implementation error: lite-mode conversion requires native sources, not {nativeSources.resolution}"

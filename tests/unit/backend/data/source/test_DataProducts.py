@@ -6,18 +6,44 @@ from snapred.backend.dao.ingredients.GroceryListItem import GroceryListItem
 from snapred.backend.data.GroceryService import GroceryService
 from snapred.backend.data.source.DataCache import ResidentDataCache, SingleEntryDataCache
 from snapred.backend.data.source.DataProducts import DataProducts
+from snapred.backend.data.source.DataSource import DataSource
 from snapred.backend.data.source.DataSourceKind import DataSourceKind
+from snapred.backend.data.source.NamedDataSource import NamedDataSource
 from snapred.backend.data.source.Product import Product
 from snapred.backend.data.source.Resolution import Resolution
 
 K = DataSourceKind
 
 
-class FakeSource:
+class FakeSource(NamedDataSource):
     def __init__(self, kind: DataSourceKind, product: Product, resolution: Resolution):
-        self.kind = kind
-        self.product = product
-        self.provides = resolution
+        super().__init__(provides=resolution, product=product)
+        self._kind = kind
+
+    @property
+    def kind(self):
+        return self._kind
+
+    def available(self, item):  # noqa: ARG002
+        return True
+
+    def locate(self, item):  # noqa: ARG002
+        return None
+
+    def loadFrom(self, item, location):  # noqa: ARG002
+        raise NotImplementedError
+
+
+class UnnamedSource(DataSource):
+    @property
+    def kind(self):
+        return K.NEXUS_FILE
+
+    def available(self, item):  # noqa: ARG002
+        return True
+
+    def load(self, item, outputWorkspace):  # noqa: ARG002
+        raise NotImplementedError
 
 
 def item(useLiteMode: bool) -> GroceryListItem:
@@ -72,6 +98,53 @@ def test_no_sources_at_a_resolution():
         p.resolve(Product.NORMALIZATION, item(True))
     with pytest.raises(RuntimeError, match=r"has no sources at native resolution"):
         p.registry(Product.DIFFCAL_TABLE, Resolution.NATIVE)
+
+
+def test_neutron_data_is_not_a_product():
+    with pytest.raises(RuntimeError, match=r"'neutron' data has its own resolver"):
+        DataProducts(mock.Mock()).add(
+            Product.NEUTRON, Resolution.NATIVE, [FakeSource(K.NEXUS_FILE, Product.NEUTRON, Resolution.NATIVE)], None
+        )
+
+
+def test_a_source_must_name_its_workspace():
+    with pytest.raises(RuntimeError, match=r"the 'nexusFile' source does not name its workspace"):
+        DataProducts(mock.Mock()).add(
+            Product.NORMALIZATION,
+            Resolution.NATIVE,
+            [UnnamedSource(provides=Resolution.NATIVE, product=Product.NORMALIZATION)],
+            None,
+        )
+
+
+def test_resolveRequired():
+    p = products()
+    resolver = p.resolver(Product.NORMALIZATION, Resolution.LITE)
+    with mock.patch.object(resolver, "resolve", return_value=mock.sentinel.data):
+        assert p.resolveRequired(Product.NORMALIZATION, item(True)) is mock.sentinel.data
+    with mock.patch.object(resolver, "resolve", return_value=None):
+        with pytest.raises(RuntimeError, match=r"There is no lite normalization data for run '1'"):
+            p.resolveRequired(Product.NORMALIZATION, item(True))
+
+
+def test_caches_are_listed_once():
+    p = DataProducts(mock.Mock())
+    shared, single = mock.Mock(), mock.Mock()
+    shared.cachedWorkspaces.return_value = ["table", "mask"]
+    single.cachedWorkspaces.return_value = ["normalization"]
+    for resolution in Resolution:
+        for product in (Product.DIFFCAL_TABLE, Product.DIFFCAL_MASK):
+            p.add(product, resolution, [FakeSource(K.CALIBRATION_VERSION, product, resolution)], shared)
+        p.add(
+            Product.NORMALIZATION,
+            resolution,
+            [FakeSource(K.NORMALIZATION_VERSION, Product.NORMALIZATION, resolution)],
+            single,
+        )
+    assert p.cachedWorkspaces() == ["table", "mask", "normalization"]
+    p.rebuildCaches()
+    shared.rebuild.assert_called_once_with()
+    single.rebuild.assert_called_once_with()
 
 
 @pytest.mark.parametrize("useLiteMode", [False, True])
