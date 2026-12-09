@@ -2,6 +2,7 @@ from snapred.backend.dao.ingredients import GroceryListItem
 from snapred.backend.data.source.DataSource import DataSource
 from snapred.backend.data.source.DataSourceKind import DataSourceKind
 from snapred.backend.data.source.NeutronDataRegistrations import NeutronDataRegistrations
+from snapred.backend.data.source.Product import Product
 from snapred.backend.data.source.Resolution import Resolution
 from snapred.backend.data.source.SourcedData import SourcedData
 from snapred.backend.data.source.WorkspaceOperations import WorkspaceOperations
@@ -21,9 +22,9 @@ class RegisteredSource(DataSource):
     LOADER = "CloneWorkspace"
     cacheable = False
 
-    def __init__(self, workspaces: WorkspaceOperations):
-        super().__init__(provides=Resolution.NATIVE)
-        self.workspaces = workspaces
+    def __init__(self, workspaceOps: WorkspaceOperations):
+        super().__init__(provides=Resolution.NATIVE, product=Product.NEUTRON)
+        self.workspaceOps = workspaceOps
 
     @property
     def kind(self) -> DataSourceKind:
@@ -49,11 +50,11 @@ class RegisteredSource(DataSource):
         workspace = NeutronDataRegistrations().lookup(item.runNumber)
         if workspace is None:
             raise RuntimeError(f"no workspace is registered as the neutron data for run '{item.runNumber}'")
-        self.workspaces.getCloneOfWorkspace(workspace, outputWorkspace)
+        self.workspaceOps.getCloneOfWorkspace(workspace, outputWorkspace)
 
         # The clone has the run number of the registration: the live-data listener does not always set the
         #   'run_number' log, it may be '0', and it is not checked after registration (it may be anything for
         #   `ReservedRunNumber.LIVE`).  It is set on the clone, never on the registered workspace.
-        run = self.workspaces.getWorkspaceForName(outputWorkspace).mutableRun()
+        run = self.workspaceOps.getWorkspaceForName(outputWorkspace).mutableRun()
         run.addProperty("run_number", str(item.runNumber), True)
         return self._sourced(outputWorkspace, self.LOADER)

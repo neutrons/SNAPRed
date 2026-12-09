@@ -7,6 +7,7 @@ from snapred.backend.data.source.LiteConversionSource import LiteConversionSourc
 from snapred.backend.data.source.LiveListenerSource import LiveListenerSource
 from snapred.backend.data.source.NeutronDataCache import NeutronDataCache
 from snapred.backend.data.source.NeutronDataResolver import NeutronDataResolver
+from snapred.backend.data.source.Product import Product
 from snapred.backend.data.source.RegisteredSource import RegisteredSource
 from snapred.backend.data.source.Resolution import Resolution
 from snapred.backend.data.source.WorkspaceOperations import WorkspaceOperations
@@ -22,26 +23,28 @@ class NeutronDataSources:
     * `lite`: the sources of lite-mode data.
     """
 
-    def __init__(self, dataService, grocer, workspaces: WorkspaceOperations):
-        self.cache = NeutronDataCache(workspaces)
+    def __init__(self, dataService, grocer, workspaceOps: WorkspaceOperations):
+        self.cache = NeutronDataCache(workspaceOps)
         self.native = DataSourceRegistry(
             Resolution.NATIVE,
             [
-                RegisteredSource(workspaces),
+                RegisteredSource(workspaceOps),
                 FileSource(Resolution.NATIVE, dataService, grocer),
-                LiveListenerSource(dataService, grocer, workspaces),
+                LiveListenerSource(dataService, grocer, workspaceOps),
             ],
+            Product.NEUTRON,
         )
-        self._liteConversion = LiteConversionSource(self.native, self.cache, workspaces)
+        self._liteConversion = LiteConversionSource(self.native, self.cache, workspaceOps)
         self.lite = DataSourceRegistry(
             Resolution.LITE,
             [
                 FileSource(Resolution.LITE, dataService, grocer),
                 self._liteConversion,
             ],
+            Product.NEUTRON,
         )
         self._resolvers: Dict[Resolution, NeutronDataResolver] = {
-            sources.resolution: NeutronDataResolver(sources, self.cache, workspaces)
+            sources.resolution: NeutronDataResolver(sources, self.cache, workspaceOps)
             for sources in (self.native, self.lite)
         }
 

@@ -5,6 +5,7 @@ from snapred.backend.dao.ingredients import GroceryListItem
 from snapred.backend.dao.RunMetadata import RunMetadata
 from snapred.backend.data.source.DataSource import DataSource
 from snapred.backend.data.source.DataSourceKind import DataSourceKind
+from snapred.backend.data.source.Product import Product
 from snapred.backend.data.source.Resolution import Resolution
 from snapred.backend.data.source.SourcedData import SourcedData
 from snapred.backend.data.source.WorkspaceOperations import WorkspaceOperations
@@ -29,11 +30,11 @@ class LiveListenerSource(DataSource):
     LOADER = "LoadLiveDataInterval"
     cacheable = False
 
-    def __init__(self, dataService, grocer, workspaces: WorkspaceOperations):
-        super().__init__(provides=Resolution.NATIVE)
+    def __init__(self, dataService, grocer, workspaceOps: WorkspaceOperations):
+        super().__init__(provides=Resolution.NATIVE, product=Product.NEUTRON)
         self.dataService = dataService
         self.grocer = grocer
-        self.workspaces = workspaces
+        self.workspaceOps = workspaceOps
 
     @property
     def kind(self) -> DataSourceKind:
@@ -90,7 +91,7 @@ class LiveListenerSource(DataSource):
             return
 
         # There is some type of issue with the live run.
-        self.workspaces.deleteWorkspaceUnconditional(workspace)
+        self.workspaceOps.deleteWorkspaceUnconditional(workspace)
         if liveDataArgs is not None:
             match runStatus:
                 case RunStatus.PAUSED:
@@ -108,7 +109,7 @@ class LiveListenerSource(DataSource):
         )
 
     def _checkRunNumber(self, runNumber: str, liveDataArgs, workspace: WorkspaceName):
-        ws = self.workspaces.getWorkspaceForName(workspace)
+        ws = self.workspaceOps.getWorkspaceForName(workspace)
         run = ws.getRun()
         # IMPORTANT: due to issues with the `SNSLiveEventData` listener implementation, we cannot assume
         #   that the 'run_number' property has actually been set.
@@ -117,7 +118,7 @@ class LiveListenerSource(DataSource):
         if liveRunNumber is not None:
             if int(runNumber) != int(liveRunNumber):
                 # Live run number is unexpected => there has been a live-data run-state change.
-                self.workspaces.deleteWorkspaceUnconditional(workspace)
+                self.workspaceOps.deleteWorkspaceUnconditional(workspace)
                 if liveDataArgs is not None:
                     raise LiveDataState.runStateTransition(liveRunNumber, runNumber)
                 raise RuntimeError(
@@ -129,7 +130,7 @@ class LiveListenerSource(DataSource):
             ws.mutableRun()["run_number"] = str(runNumber)
         else:
             # Do NOT fix the run-number in the fallback case.
-            self.workspaces.deleteWorkspaceUnconditional(workspace)
+            self.workspaceOps.deleteWorkspaceUnconditional(workspace)
             raise RuntimeError(
                 f"Neutron data for run '{runNumber}' is not present on disk, nor is it the live-data run"
             )

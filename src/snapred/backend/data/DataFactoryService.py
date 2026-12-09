@@ -99,7 +99,7 @@ class DataFactoryService:
 
     @validate_call
     def getCalibrationDataPath(self, useLiteMode: bool, version: Version, state: Optional[str] = None):
-        return self.lookupService.calibrationIndexer(useLiteMode, state=state).versionPath(version)
+        return self.lookupService.calibrationDataPath(useLiteMode, state, version)
 
     def checkCalibrationStateExists(self, runId: str):
         return self.lookupService.checkCalibrationFileExists(runId)
@@ -133,7 +133,7 @@ class DataFactoryService:
 
     @validate_call
     def getCalibrationDataWorkspace(self, useLiteMode: bool, version: Version, name: str, state: str):
-        path = self.lookupService.calibrationIndexer(useLiteMode, state).versionPath(version)
+        path = self.lookupService.calibrationDataPath(useLiteMode, state, version)
         return self.groceryService.fetchWorkspace(os.path.join(path, name) + ".nxs", name)
 
     @validate_call
@@ -147,7 +147,7 @@ class DataFactoryService:
 
     @validate_call
     def getNormalizationDataPath(self, useLiteMode: bool, version: Version, state: str):
-        return self.lookupService.normalizationIndexer(useLiteMode, state).versionPath(version)
+        return self.lookupService.normalizationDataPath(useLiteMode, state, version)
 
     def createNormalizationIndexEntry(self, request: NormalizationExportRequest) -> IndexEntry:
         return self.lookupService.createNormalizationIndexEntry(request)
@@ -201,7 +201,7 @@ class DataFactoryService:
 
     @validate_call
     def getReductionDataPath(self, runId: str, useLiteMode: bool, timestamp: float) -> Path:
-        return self.lookupService._constructReductionDataPath(runId, useLiteMode, timestamp)
+        return self.lookupService.reductionDataPath(runId, useLiteMode, timestamp)
 
     @validate_call
     def getReductionRecord(self, runId: str, useLiteMode: bool, timestamp: float) -> ReductionRecord:

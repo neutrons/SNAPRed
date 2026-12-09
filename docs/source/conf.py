@@ -19,6 +19,10 @@ except ImportError:
 
 import unittest.mock as mock
 
+# Mantid 7 uses Qt6, so only PyQt6 is installed.  `qtpy` tries PyQt5 first, and the import mock below
+#   would hand it a `MagicMock` for the missing PyQt5, which breaks `qtpy`.  Select PyQt6 explicitly.
+os.environ.setdefault("QT_API", "pyqt6")
+
 # Create mock classes for mantid and qtpy before any imports
 class MockPythonAlgorithm:
     """Mock class for mantid.api.PythonAlgorithm"""
@@ -324,6 +328,11 @@ with mock.patch("builtins.__import__", side_effect=import_mock):
         "sphinx.ext.intersphinx",
         "sphinxcontrib.mermaid",
     ]
+
+    # Mermaid diagrams can be zoomed (mouse wheel) and panned (drag), and opened full screen
+    # (the button at the top right of each diagram), so that large diagrams stay legible.
+    mermaid_d3_zoom = True
+    mermaid_fullscreen = True
 
     # Suppress certain warnings that are expected in documentation builds
     suppress_warnings = [

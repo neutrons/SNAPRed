@@ -14,6 +14,7 @@ from util.dao import DAOFactory
 from util.mock_util import mock_instance_methods
 
 from snapred.backend.dao.calibration.CalibrationRecord import CalibrationRecord
+from snapred.backend.dao.indexing.Versioning import Version
 from snapred.backend.dao.normalization.NormalizationRecord import NormalizationRecord
 from snapred.backend.dao.ObjectSHA import ObjectSHA
 from snapred.backend.dao.reduction.ReductionRecord import ReductionRecord
@@ -81,8 +82,10 @@ class WhateversInTheFridge(LocalDataService):
         return parameters
 
     @validate_call
-    def readCalibrationRecord(self, runId: str, useLiteMode: bool, state: str, version: Optional[int] = None):
-        version = version if version is not None else self.latestVersion
+    def readCalibrationRecord(
+        self, runId: Optional[str], useLiteMode: bool, state: str, version: Optional[Version] = None
+    ):
+        version = version if isinstance(version, int) else self.latestVersion
         record = CalibrationRecord.model_construct(
             runNumber=runId,
             useLiteMode=useLiteMode,
@@ -94,8 +97,8 @@ class WhateversInTheFridge(LocalDataService):
     ### NORMALIZATION METHODS ###
 
     @validate_call
-    def readNormalizationRecord(self, runId: str, useLiteMode: bool, stateId: str, version: Optional[int] = None):
-        version = version if version is not None else self.latestVersion
+    def readNormalizationRecord(self, runId: str, useLiteMode: bool, stateId: str, version: Optional[Version] = None):
+        version = version if isinstance(version, int) else self.latestVersion
         record = NormalizationRecord.model_construct(
             runNumber=runId,
             useLiteMode=useLiteMode,

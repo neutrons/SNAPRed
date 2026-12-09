@@ -3,6 +3,7 @@ from mantid.api import FileLoaderRegistry
 from snapred.backend.dao.ingredients import GroceryListItem
 from snapred.backend.data.source.DataSource import DataSource
 from snapred.backend.data.source.DataSourceKind import DataSourceKind
+from snapred.backend.data.source.Product import Product
 from snapred.backend.data.source.Resolution import Resolution
 from snapred.backend.data.source.SourcedData import SourcedData
 from snapred.meta.Config import Config
@@ -17,7 +18,7 @@ class FileSource(DataSource):
     """
 
     def __init__(self, resolution: Resolution, dataService, grocer):
-        super().__init__(provides=resolution)
+        super().__init__(provides=resolution, product=Product.NEUTRON)
         self.dataService = dataService
         self.grocer = grocer
 

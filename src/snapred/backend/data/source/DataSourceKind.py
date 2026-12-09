@@ -9,3 +9,6 @@ class DataSourceKind(StrEnum):
     LIVE = "live"
     REGISTERED = "registered"
     LITE_CONVERSION = "liteConversion"
+    CALIBRATION_VERSION = "calibrationVersion"
+    CALIBRATION_FILE = "calibrationFile"
+    NORMALIZATION_VERSION = "normalizationVersion"
