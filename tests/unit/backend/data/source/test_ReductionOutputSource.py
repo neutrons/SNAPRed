@@ -3,9 +3,9 @@ from pathlib import Path
 from unittest import mock
 
 import pytest
+from util.instrumentDonors_helpers import mockInstrumentDonors
 
 from snapred.backend.dao.ingredients.GroceryListItem import GroceryListItem
-from snapred.backend.data.source.CalibrationSources import diffCalTableExtension
 from snapred.backend.data.source.DataSourceKind import DataSourceKind
 from snapred.backend.data.source.NamedDataSource import DataLocation
 from snapred.backend.data.source.Product import Product
@@ -26,10 +26,10 @@ def item(useLiteMode=False, **kwargs) -> GroceryListItem:
     )
 
 
-def source(grocer=None, donors=None) -> ReductionOutputSource:
+def source(grocer=None) -> ReductionOutputSource:
     dataService = mock.Mock()
-    dataService.reductionDataPath.side_effect = lambda runNumber, useLiteMode, timestamp: Path(
-        f"/reduction/{runNumber}/{'lite' if useLiteMode else 'native'}/{timestamp}"
+    dataService.reductionPixelMaskPath.side_effect = lambda runNumber, useLiteMode, timestamp: Path(
+        f"/reduction/{runNumber}/{'lite' if useLiteMode else 'native'}/{timestamp}/mask.h5"
     )
     if grocer is None:
         grocer = mock.Mock()
@@ -38,7 +38,11 @@ def source(grocer=None, donors=None) -> ReductionOutputSource:
             "loader": LOADER,
             "workspace": kwargs["workspace"],
         }
-    return ReductionOutputSource(Resolution.NATIVE, dataService, grocer, donors or mock.Mock())
+    return ReductionOutputSource(Resolution.NATIVE, dataService, grocer, mockInstrumentDonors())
+
+
+def location() -> DataLocation:
+    return DataLocation(workspace="mask")
 
 
 def test_name():
@@ -55,27 +59,31 @@ def test_kind():
 
 
 @pytest.mark.parametrize("useLiteMode", [False, True])
-def test_outputName_does_not_depend_on_the_resolution(useLiteMode):
-    assert source().outputName(item(useLiteMode)) == reductionPixelMaskName("12345", TIMESTAMP)
+def test_locate(useLiteMode):
+    # The name does not depend on the resolution.  The file is not looked up: a resident mask is reused without it.
+    s = source()
+    assert s.locate(item(useLiteMode)) == DataLocation(workspace=reductionPixelMaskName("12345", TIMESTAMP))
+    s.dataService.reductionPixelMaskPath.assert_not_called()
+
+
+def test_load_without_an_output_directory():
+    # Before anything is loaded: not even an instrument donor.
+    s = source()
+    s.dataService.reductionPixelMaskPath.side_effect = RuntimeError("Cannot find IPTS directory for run '12345'")
+    with pytest.raises(RuntimeError, match=r"Cannot find IPTS directory"):
+        s.loadFrom(item(), location())
+    s.instrumentDonors.fetch.assert_not_called()
 
 
 @pytest.mark.parametrize("useLiteMode", [False, True])
-def test_filename(useLiteMode):
-    resolution = "lite" if useLiteMode else "native"
-    assert source().filename(item(useLiteMode)) == str(
-        Path(f"/reduction/12345/{resolution}/{TIMESTAMP}")
-        / (reductionPixelMaskName("12345", TIMESTAMP) + diffCalTableExtension())
-    )
-
-
-def test_load_only_the_mask():
-    donors = mock.Mock()
-    donors.fetch.return_value = "donor"
-    s = source(donors=donors)
-    data = s.loadFrom(item(), DataLocation(workspace="mask"))
-    donors.fetch.assert_called_once_with("12345", False)
+def test_load_only_the_mask(useLiteMode):
+    s = source()
+    data = s.loadFrom(item(useLiteMode), location())
+    s.dataService.reductionPixelMaskPath.assert_called_once_with("12345", useLiteMode, TIMESTAMP)
+    # A lite-mode mask gets a lite-mode donor.
+    s.instrumentDonors.fetch.assert_called_once_with("12345", useLiteMode)
     s.grocer.executeRecipe.assert_called_once_with(
-        filename=s.filename(item()),
+        filename=f"/reduction/12345/{'lite' if useLiteMode else 'native'}/{TIMESTAMP}/mask.h5",
         workspace="mask",
         loader=LOADER,
         instrumentPropertySource="InstrumentDonor",
@@ -86,12 +94,8 @@ def test_load_only_the_mask():
 
 
 def test_load_with_the_item_instrument():
-    donors = mock.Mock()
-    s = source(donors=donors)
-    s.loadFrom(
-        item(instrumentPropertySource="InstrumentFilename", instrumentSource="/instrument.xml"),
-        DataLocation(workspace="mask"),
-    )
-    donors.fetch.assert_not_called()
+    s = source()
+    s.loadFrom(item(instrumentPropertySource="InstrumentFilename", instrumentSource="/instrument.xml"), location())
+    s.instrumentDonors.fetch.assert_not_called()
     kwargs = s.grocer.executeRecipe.call_args.kwargs
     assert (kwargs["instrumentPropertySource"], kwargs["instrumentSource"]) == ("InstrumentFilename", "/instrument.xml")

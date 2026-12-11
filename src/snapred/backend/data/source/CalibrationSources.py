@@ -114,13 +114,7 @@ class CalibrationWorkspaceSource(NamedDataSource):
         table = location.workspace if self.isTable else companion
         mask = companion if self.isTable else location.workspace
 
-        # Unless overridden, an instrument donor in the instrument state of the run is used:
-        #   a cached workspace, or a new empty-instrument workspace (see `InstrumentDonors.fetch`).
-        instrumentPropertySource, instrumentSource = (
-            ("InstrumentDonor", self.instrumentDonors.fetch(item.runNumber, item.useLiteMode))
-            if not item.instrumentPropertySource
-            else (item.instrumentPropertySource, item.instrumentSource)
-        )
+        instrumentPropertySource, instrumentSource = self.instrumentDonors.instrumentFor(item)
         logger.debug(
             f"Loading {self.product} from {location.filePath} for run {item.runNumber}, lite mode {item.useLiteMode}"
         )

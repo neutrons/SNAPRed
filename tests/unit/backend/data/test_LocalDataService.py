@@ -75,7 +75,7 @@ from snapred.backend.error.RecoverableException import RecoverableException
 from snapred.backend.error.StateValidationException import StateValidationException
 from snapred.backend.profiling.ProgressRecorder import _ProgressRecorder
 from snapred.meta.Config import Config, Resource
-from snapred.meta.InternalConstants import ReservedRunNumber, ReservedStateId
+from snapred.meta.InternalConstants import ReservedGroupingScheme, ReservedRunNumber, ReservedStateId
 from snapred.meta.mantid.WorkspaceNameGenerator import (
     ValueFormatter as wnvf,
 )
@@ -2126,6 +2126,15 @@ def test_reductionDataPath():
     construct.assert_called_once_with("12345", True, 1.5)
 
 
+@pytest.mark.parametrize("useLiteMode", [False, True])
+def test_reductionPixelMaskPath(useLiteMode):
+    localDataService = LocalDataService()
+    with mock.patch.object(localDataService, "_constructReductionDataPath", return_value=Path("/reduction")):
+        res = localDataService.reductionPixelMaskPath("12345", useLiteMode, 1.5)
+    expected = wng.reductionPixelMask().runNumber("12345").timestamp(1.5).build()
+    assert res == Path("/reduction") / (expected + Config["calibration.diffraction.table.extension"])
+
+
 def test_writeCalibrationRecord_with_version():
     # ensure it is calling the methods inside the indexer service
     do_test_write_record_with_version("Calibration")
@@ -3469,6 +3478,42 @@ def test_readGroupingMap_yes_calibration_file():
     runNumber = "flan"
     res = localDataService.readGroupingMap(runNumber)  # noqa: F841
     assert not localDataService._readDefaultGroupingMap.called
+
+
+def groupingMapOf(definitions):
+    return mock.Mock(
+        getMap=lambda useLiteMode: {
+            scheme: mock.Mock(definition=f"{path}.{'lite' if useLiteMode else 'native'}")
+            for scheme, path in definitions.items()
+        }
+    )
+
+
+@pytest.mark.parametrize("useLiteMode", [False, True])
+def test_groupingDefinitionPath(useLiteMode):
+    localDataService = LocalDataService()
+    localDataService.readGroupingMap = mock.Mock(return_value=groupingMapOf({"Column": "/column"}))
+    res = localDataService.groupingDefinitionPath("12345", useLiteMode, "Column")
+    assert res == Path(f"/column.{'lite' if useLiteMode else 'native'}")
+    localDataService.readGroupingMap.assert_called_once_with("12345")
+
+
+def test_groupingDefinitionPath_lite_scheme():
+    # The lite-data map is in no grouping map.
+    localDataService = LocalDataService()
+    localDataService.readGroupingMap = mock.Mock()
+    res = localDataService.groupingDefinitionPath("12345", False, ReservedGroupingScheme.LITE)
+    assert res == Path(Config["instrument.lite.map.file"])
+    localDataService.readGroupingMap.assert_not_called()
+
+
+def test_groupingDefinitionPath_unknown_scheme():
+    localDataService = LocalDataService()
+    localDataService.readGroupingMap = mock.Mock(return_value=groupingMapOf({"Column": "/column"}))
+    with pytest.raises(
+        RuntimeError, match=r"The grouping scheme 'Bank' is not in the lite grouping map for run '12345'"
+    ):
+        localDataService.groupingDefinitionPath("12345", True, "Bank")
 
 
 ##### TESTS OF CALIBRANT SAMPLE METHODS #####

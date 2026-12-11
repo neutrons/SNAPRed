@@ -38,6 +38,7 @@ from util.WhateversInTheFridge import WhateversInTheFridge
 import snapred.backend.recipe.algorithm  # noqa: F401
 from snapred.backend.dao.ingredients.GroceryListItem import GroceryListItem
 from snapred.backend.data.GroceryService import GroceryService
+from snapred.backend.error.AlgorithmException import AlgorithmException
 from snapred.meta.Config import Config, Resource
 from snapred.meta.mantid.WorkspaceNameGenerator import WorkspaceNameGenerator as wng
 
@@ -191,6 +192,18 @@ class Harness:
         return workspace
 
 
+def loadedGrouping(harness, scheme: str):
+    """The pixel groups of a grouping definition, as loaded on its own."""
+    LoadGroupingDefinition(
+        GroupingFilename=GROUPING_DEFINITIONS[scheme],
+        InstrumentDonor=harness.sampleData.donor,
+        OutputWorkspace="_expected_grouping",
+    )
+    expected = mtd["_expected_grouping"].extractY()
+    DeleteWorkspace("_expected_grouping")
+    return expected
+
+
 def dataSource(workspace: str) -> str:
     """The provenance tag that SNAPRed writes to each fetched workspace that has logs."""
     return mtd[workspace].getRun().getLogData(f"{Config['metadata.tagPrefix']}dataSource").value
@@ -266,18 +279,33 @@ class TestGrouping:
         assert isinstance(mtd[groupingName(runNumber=RUN)], GroupingWorkspace)
         assert not mtd.doesExist(groupingName(runNumber=OTHER_RUN))
 
-    def test_resident_workspace_is_used(self, harness):
-        # A workspace that is already in the ADS, under the grouping's name, is used without a load.
+    def test_resident_workspace_is_replaced(self, harness):
+        # A workspace that is already in the ADS, under the grouping's name, but that was not loaded for this
+        #   state is not used: the grouping is loaded over it.
         LoadGroupingDefinition(
             GroupingFilename=GROUPING_DEFINITIONS[OTHER_SCHEME],
             InstrumentDonor=harness.sampleData.donor,
             OutputWorkspace=groupingName(SCHEME),
         )
-        expected = mtd[groupingName(SCHEME)].extractY()
-        harness.groupingDefinitions.clear()
+        expected = loadedGrouping(harness, SCHEME)
         assert harness.fetch(harness.grouping(SCHEME)) == groupingName(SCHEME)
         assert (mtd[groupingName(SCHEME)].extractY() == expected).all()
         assert groupingName(SCHEME) in harness.service.getCachedWorkspaces()
+
+    def test_live_state_change(self, harness, monkeypatch):
+        # Live data: the state is read at each fetch.  A grouping of the previous state is not reused,
+        #   although its name, which has no state, is the same.
+        states = iter(["stateA", "stateB", "stateA"])
+        monkeypatch.setattr(harness.service.dataService, "generateStateId", lambda _runNumber: (next(states), None))
+        path = harness.addGroupingDefinition(SCHEME)
+        harness.fetch(harness.grouping())
+        path.write_text(Path(GROUPING_DEFINITIONS[OTHER_SCHEME]).read_text())
+        assert harness.fetch(harness.grouping()) == groupingName()
+        assert (mtd[groupingName()].extractY() == loadedGrouping(harness, OTHER_SCHEME)).all()
+        # The load for state B replaced state A's grouping: back in state A, it is loaded again.
+        path.write_text(Path(GROUPING_DEFINITIONS[SCHEME]).read_text())
+        assert harness.fetch(harness.grouping()) == groupingName()
+        assert (mtd[groupingName()].extractY() == loadedGrouping(harness, SCHEME)).all()
 
     def test_cached_workspaces(self, harness):
         harness.fetch(harness.grouping())
@@ -288,9 +316,19 @@ class TestGrouping:
 
     def test_no_definition(self, harness):
         harness.groupingDefinitions.clear()
-        with pytest.raises(KeyError):
+        with pytest.raises(RuntimeError, match=r"The grouping scheme 'Column' is not in the native grouping map"):
             harness.fetch(harness.grouping())
         assert fetchedWorkspaces() == set()
+
+    def test_failed_load(self, harness):
+        # A definition that cannot be loaded leaves nothing behind, and nothing cached.
+        path = harness.addGroupingDefinition(SCHEME)
+        path.write_text("not a grouping definition")
+        cached = set(harness.service.getCachedWorkspaces())
+        with pytest.raises(AlgorithmException, match=r"Unable to parse File"):
+            harness.fetch(harness.grouping())
+        assert not mtd.doesExist(groupingName())
+        assert set(harness.service.getCachedWorkspaces()) == cached
 
 
 class TestReductionPixelMask:
@@ -324,7 +362,7 @@ class TestReductionPixelMask:
         assert pixelMaskName() not in harness.service.getCachedWorkspaces()
 
     def test_no_file(self, harness):
-        with pytest.raises(Exception):  # noqa: PT011, B017
+        with pytest.raises(AlgorithmException, match=r"not found"):
             harness.fetch(harness.pixelMask())
         assert not mtd.doesExist(pixelMaskName())
 

@@ -39,6 +39,7 @@ from snapred.backend.service.WorkspaceMetadataService import WorkspaceMetadataSe
 from snapred.meta.Config import Config
 from snapred.meta.decorators.ConfigDefault import ConfigDefault, ConfigValue
 from snapred.meta.decorators.Singleton import Singleton
+from snapred.meta.InternalConstants import ReservedGroupingScheme
 from snapred.meta.mantid.WorkspaceNameGenerator import (
     NameBuilder,
     WorkspaceName,
@@ -87,8 +88,8 @@ class GroceryService:
         self.dataProducts = DataProducts(self.workspaceOps)
         #   Only the last normalization that was loaded is kept.
         self.normalizationCache = SingleEntryDataCache(self.workspaceOps)
-        #   A grouping is reused for every run of the same state, at either resolution.
-        self.groupingCache = GroupingDataCache(self.dataService, self.workspaceOps)
+        #   A grouping is reused for every run of the same state, at the same resolution.
+        self.groupingCache = GroupingDataCache(self.workspaceOps)
         self._addDataProducts()
 
     def _addDataProducts(self):
@@ -585,7 +586,7 @@ class GroceryService:
         :return: the name of the loaded lite data map
         :rtype: WorkspaceName
         """
-        item = GroceryListItem.builder().grouping("Lite").build()
+        item = GroceryListItem.builder().grouping(ReservedGroupingScheme.LITE).build()
         return self.fetchGroupingDefinition(item)["workspace"]
 
     def fetchGroupingDefinition(self, item: GroceryListItem) -> Dict[str, Any]:

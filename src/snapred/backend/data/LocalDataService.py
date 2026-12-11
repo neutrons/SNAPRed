@@ -52,7 +52,7 @@ from snapred.meta.decorators.classproperty import classproperty
 from snapred.meta.decorators.ConfigDefault import ConfigDefault, ConfigValue
 from snapred.meta.decorators.ExceptionHandler import STATE_EXCEPTIONS, ExceptionHandler
 from snapred.meta.decorators.Singleton import Singleton
-from snapred.meta.InternalConstants import ReservedRunNumber, ReservedStateId
+from snapred.meta.InternalConstants import ReservedGroupingScheme, ReservedRunNumber, ReservedStateId
 from snapred.meta.LockFile import LockFile
 from snapred.meta.mantid.liveDataFacility import liveDataFacility
 from snapred.meta.mantid.liveDataReplay import replayFile, usingFileReplay
@@ -522,6 +522,13 @@ class LocalDataService:
     def reductionDataPath(self, runNumber: str, useLiteMode: bool, timestamp: float) -> Path:
         """The output directory of the reduction of a run, at a timestamp."""
         return self._constructReductionDataPath(runNumber, useLiteMode, timestamp)
+
+    @validate_call
+    def reductionPixelMaskPath(self, runNumber: str, useLiteMode: bool, timestamp: float) -> Path:
+        """The pixel mask that the reduction of a run, at a timestamp, saved with its output."""
+        fileName = wng.reductionPixelMask().runNumber(runNumber).timestamp(timestamp).build()
+        fileName += Config["calibration.diffraction.table.extension"]
+        return self._constructReductionDataPath(runNumber, useLiteMode, timestamp) / fileName
 
     @validate_call
     def _constructReductionRecordFilePath(self, runNumber: str, useLiteMode: bool, timestamp: float) -> Path:
@@ -1305,6 +1312,21 @@ class LocalDataService:
         # otherwise return the default map
         else:
             return self._readDefaultGroupingMap()
+
+    def groupingDefinitionPath(self, runNumber: str, useLiteMode: bool, groupingScheme: str) -> Path:
+        """
+        The grouping-definition file of a grouping scheme, for a run: as the run's grouping map names it.
+        The `Lite` scheme is the lite-data map: its file is `instrument.lite.map.file`, in no grouping map.
+        """
+        if groupingScheme == ReservedGroupingScheme.LITE:
+            return Path(Config["instrument.lite.map.file"])
+        focusGroups = self.readGroupingMap(runNumber).getMap(useLiteMode)
+        if groupingScheme not in focusGroups:
+            mode = "lite" if useLiteMode else "native"
+            raise RuntimeError(
+                f"The grouping scheme '{groupingScheme}' is not in the {mode} grouping map for run '{runNumber}'"
+            )
+        return Path(focusGroups[groupingScheme].definition)
 
     def _readGroupingMap(self, stateId: str) -> GroupingMap:
         path: Path = self._groupingMapPath(stateId)

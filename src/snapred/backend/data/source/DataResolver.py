@@ -50,7 +50,7 @@ class DataResolver:
         location = source.locate(item)
         if location is None:
             return None
-        workspace, cached = self.cache.lookup(item, location.workspace)
+        workspace, cached = self.cache.lookup(item, location)
         if cached:
             return SourcedData(
                 workspace=workspace,
@@ -61,13 +61,13 @@ class DataResolver:
         if workspace != location.workspace:
             # The cache names the workspace: the data is loaded under that name.
             location = replace(location, workspace=workspace)
-        self.cache.beforeLoad(item, workspace)
+        self.cache.beforeLoad(item, location)
         data = None
         try:
             data = source.loadFrom(item, location)
             for loaded in (data.workspace, *data.alsoLoaded):
                 self.provenance.write(loaded, data)
-                self.cache.record(item, loaded)
+                self.cache.record(item, location, loaded)
         except Exception:
             # Nothing from a failed load may be reused as cached data.
             self.cache.discard(workspace)

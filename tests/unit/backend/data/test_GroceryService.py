@@ -49,7 +49,8 @@ from snapred.backend.dao.RunMetadata import RunMetadata
 from snapred.backend.dao.state import DetectorState
 from snapred.backend.dao.WorkspaceMetadata import UNSET, DiffcalStateMetadata, WorkspaceMetadata
 from snapred.backend.data.GroceryService import GroceryService
-from snapred.backend.data.source.GroupingSources import GroupingFileSource
+from snapred.backend.data.source.GroupingSources import groupingWorkspaceName as groupingWorkspaceNameOf
+from snapred.backend.data.source.NamedDataSource import DataLocation
 from snapred.backend.data.source.Product import Product
 from snapred.backend.data.source.Resolution import Resolution
 from snapred.backend.error.AlgorithmException import AlgorithmException
@@ -157,9 +158,7 @@ class TestGroceryService(unittest.TestCase):
 
     def _patchGroupingFilename(self, filename):
         # The grouping-definition file that the grouping source loads, for every item.
-        patcher = mock.patch.object(GroupingFileSource, "filename", return_value=filename)
-        patcher.start()
-        self.addCleanup(patcher.stop)
+        self.fridge.groupingDefinitionPath = mock.Mock(return_value=Path(filename))
 
     def setUp(self):
         # rather than the LocalDataService, just grab whatevers in the fridge
@@ -677,8 +676,8 @@ class TestGroceryService(unittest.TestCase):
         testKey = (self.groupingItem.groupingScheme, self.stateId, self.groupingItem.useLiteMode)
 
         # call once and load
-        groupingWorkspaceName = self.instance._createGroupingWorkspaceName(*testItem)
-        groupKey = self.instance._key(*testKey)
+        groupingWorkspaceName = groupingWorkspaceNameOf(*testItem)
+        groupKey = testKey
         res = self.instance.fetchGroupingDefinition(self.groupingItem)
         assert res["result"]
         assert res["loader"] == "LoadGroupingDefinition"
@@ -706,7 +705,6 @@ class TestGroceryService(unittest.TestCase):
         """
         groupMapFilepath = Resource.getPath("inputs/testInstrument/fakeSNAPLiteGroupMap.xml")
         self.instance.instrumentDonors.fetch = mock.Mock(return_value=self.sampleWS)
-        # self.instance._createGroupingWorkspaceName = mock.Mock(return_value="lite_map")
         self._patchGroupingFilename(groupMapFilepath)
         # have to subvert the validation methods in grocerylistitem
         mockLiteMapGroceryItem = GroceryListItem(
@@ -721,8 +719,8 @@ class TestGroceryService(unittest.TestCase):
         # call once and load
         testItem = ("Lite", ReservedRunNumber.NATIVE, False)
         testKey = ("Lite", stateId, False)
-        groupingWorkspaceName = self.instance._createGroupingWorkspaceName(*testItem)
-        groupKey = self.instance._key(*testKey)
+        groupingWorkspaceName = groupingWorkspaceNameOf(*testItem)
+        groupKey = testKey
 
         res = self.instance.fetchLiteDataMap()
         assert res == groupingWorkspaceName
@@ -1241,14 +1239,16 @@ class TestGroceryService(unittest.TestCase):
     def test_getCachedWorkspaces_includes_the_data_products(self):
         # The calibration and normalization caches are caches like the others.
         tableCache = self.instance.dataProducts.resolver(Product.DIFFCAL_TABLE, Resolution.NATIVE).cache
-        tableCache.record(self.item, "table")
-        self.instance.normalizationCache.record(self.item, "normalization")
+        tableCache.record(self.item, DataLocation(workspace="table"), "table")
+        self.instance.normalizationCache.record(self.item, DataLocation(workspace="normalization"), "normalization")
         assert set(self.instance.getCachedWorkspaces()) == {"table", "normalization"}
 
     def test_rebuildCache_includes_the_data_products(self):
         tableCache = self.instance.dataProducts.resolver(Product.DIFFCAL_TABLE, Resolution.NATIVE).cache
-        tableCache.record(self.item, "not_in_the_ADS")
-        self.instance.normalizationCache.record(self.item, "not_in_the_ADS_either")
+        tableCache.record(self.item, DataLocation(workspace="not_in_the_ADS"), "not_in_the_ADS")
+        self.instance.normalizationCache.record(
+            self.item, DataLocation(workspace="not_in_the_ADS_either"), "not_in_the_ADS_either"
+        )
         self.instance.rebuildCache()
         assert self.instance.getCachedWorkspaces() == []
 
@@ -1258,8 +1258,8 @@ class TestGroceryService(unittest.TestCase):
         table, normalization = "test_cached_table", "test_cached_normalization"
         for ws in (table, normalization):
             self.create_dumb_workspace(ws)
-        tableCache.record(self.item, table)
-        self.instance.normalizationCache.record(self.item, normalization)
+        tableCache.record(self.item, DataLocation(workspace=table), table)
+        self.instance.normalizationCache.record(self.item, DataLocation(workspace=normalization), normalization)
         self.instance.clearADS(exclude=self.exclude)
         assert mtd.doesExist(table)
         assert mtd.doesExist(normalization)

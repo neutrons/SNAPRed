@@ -5,7 +5,7 @@ from typing import Any, ClassVar, Literal, NamedTuple, Optional, get_args
 from pydantic import BaseModel, model_validator
 
 from snapred.backend.log.logger import snapredLogger
-from snapred.meta.InternalConstants import ReservedRunNumber
+from snapred.meta.InternalConstants import ReservedGroupingScheme, ReservedRunNumber
 from snapred.meta.mantid.WorkspaceNameGenerator import WorkspaceNameGenerator as wng
 
 logger = snapredLogger.getLogger(__name__)
@@ -145,7 +145,7 @@ class GroceryListItem(BaseModel):
                 case "grouping":
                     if v.get("groupingScheme") is None:
                         raise ValueError("you must specify the grouping scheme to use")
-                    if v["groupingScheme"] == "Lite":
+                    if v["groupingScheme"] == ReservedGroupingScheme.LITE:
                         # the Lite grouping scheme reduces native resolution to Lite mode
                         if v.get("useLiteMode"):
                             logger.warning(
