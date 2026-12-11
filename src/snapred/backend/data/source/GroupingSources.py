@@ -1,3 +1,4 @@
+from dataclasses import dataclass
 from typing import Dict, List, Optional, Tuple
 
 from snapred.backend.dao.ingredients import GroceryListItem
@@ -10,28 +11,39 @@ from snapred.backend.data.source.Resolution import Resolution
 from snapred.backend.data.source.SourcedData import SourcedData
 from snapred.backend.data.source.WorkspaceOperations import WorkspaceOperations
 from snapred.meta.Config import Config
+from snapred.meta.InternalConstants import ReservedGroupingScheme
 from snapred.meta.mantid.WorkspaceNameGenerator import WorkspaceName
 from snapred.meta.mantid.WorkspaceNameGenerator import WorkspaceNameGenerator as wng
 
 LOADER = "LoadGroupingDefinition"
 
-# The grouping scheme of the lite-mode map: its file is `instrument.lite.map.file`, not in the grouping map.
-LITE_SCHEME = "Lite"
+#   (<grouping scheme>, stateId, useLiteMode)
+GroupingKey = Tuple[str, str, bool]
 
 
 def groupingWorkspaceName(groupingScheme: str, runNumber: str, useLiteMode: bool) -> WorkspaceName:
     """The name of a grouping workspace, as loaded for a run."""
     # TODO: use WNG here!
-    if groupingScheme == LITE_SCHEME:
+    if groupingScheme == ReservedGroupingScheme.LITE:
         return wng.liteDataMap().build()
     instr = "lite" if useLiteMode else "native"
     return f"__{Config['grouping.workspacename.' + instr]}_{groupingScheme}_{runNumber}"
 
 
+@dataclass(frozen=True)
+class GroupingLocation(DataLocation):
+    """
+    A grouping, and the state of the run that it is for.  The state is read once per fetch, here: the state of
+    live data can change from one read to the next.
+    """
+
+    stateId: str
+
+
 class GroupingFileSource(NamedDataSource):
     """
-    A grouping workspace, from the grouping-definition file that the state's grouping map names for the
-    item's grouping scheme (or, for the `Lite` scheme, from `instrument.lite.map.file`).
+    A grouping workspace, from the grouping-definition file of the item's grouping scheme (see
+    `LocalDataService.groupingDefinitionPath`).
 
     Native and lite mode share this implementation: the resolution only selects which definition is found.
     """
@@ -47,27 +59,23 @@ class GroupingFileSource(NamedDataSource):
         return DataSourceKind.GROUPING_FILE
 
     def available(self, item: GroceryListItem) -> bool:  # noqa: ARG002
-        # A missing definition is reported by the lookup.
+        # A grouping scheme that has no definition is reported by the load.
         return True
 
-    def locate(self, item: GroceryListItem) -> Optional[DataLocation]:
-        return DataLocation(workspace=groupingWorkspaceName(item.groupingScheme, item.runNumber, item.useLiteMode))
-
-    def filename(self, item: GroceryListItem) -> str:
-        if item.groupingScheme == LITE_SCHEME:
-            return str(Config["instrument.lite.map.file"])
-        groupingMap = self.dataService.readGroupingMap(item.runNumber)
-        return str(groupingMap.getMap(item.useLiteMode)[item.groupingScheme].definition)
-
-    def loadFrom(self, item: GroceryListItem, location: DataLocation) -> SourcedData:
-        # Unless overridden: use a cached workspace as the instrument donor.
-        instrumentPropertySource, instrumentSource = (
-            ("InstrumentDonor", self.instrumentDonors.fetch(item.runNumber, item.useLiteMode))
-            if not item.instrumentPropertySource
-            else (item.instrumentPropertySource, item.instrumentSource)
+    def locate(self, item: GroceryListItem) -> Optional[GroupingLocation]:
+        # The definition is only looked up for a load: a cached grouping is reused without it.
+        stateId, _ = self.dataService.generateStateId(item.runNumber)
+        return GroupingLocation(
+            workspace=groupingWorkspaceName(item.groupingScheme, item.runNumber, item.useLiteMode),
+            stateId=stateId,
         )
+
+    def loadFrom(self, item: GroceryListItem, location: GroupingLocation) -> SourcedData:
+        # Before an instrument donor is fetched: a grouping scheme that has no definition fails first.
+        filePath = self.dataService.groupingDefinitionPath(item.runNumber, item.useLiteMode, item.groupingScheme)
+        instrumentPropertySource, instrumentSource = self.instrumentDonors.instrumentFor(item)
         data = self.grocer.executeRecipe(
-            filename=self.filename(item),
+            filename=str(filePath),
             workspace=location.workspace,
             loader=LOADER,
             instrumentPropertySource=instrumentPropertySource,
@@ -82,45 +90,48 @@ class GroupingDataCache(DataCache):
 
     A grouping is reused for every run of the same state, under the name that it was first loaded with.  That name
     is used even when the workspace is no longer in the ADS, so that it is then reloaded under that name.
-    Each entry is made to agree with the ADS when it is looked up: a resident workspace without an entry is
-    recorded, and an entry whose workspace is no longer resident is dropped.
+
+    Only a workspace that was loaded through the cache, for the same key, is reused.  A grouping's name does not
+    include its state, so a resident workspace of that name may have been loaded for another state: for example,
+    for live data, before its detector moved.
     """
 
-    def __init__(self, dataService, workspaceOps: WorkspaceOperations):
-        self.dataService = dataService
+    def __init__(self, workspaceOps: WorkspaceOperations):
         self.workspaceOps = workspaceOps
-        #   (<grouping scheme>, stateId, useLiteMode) -> <workspace name>
-        self.entries: Dict[Tuple[str, str, bool], WorkspaceName] = {}
+        self.entries: Dict[GroupingKey, WorkspaceName] = {}
 
-    def key(self, item: GroceryListItem) -> Tuple[str, str, bool]:
-        stateId, _ = self.dataService.generateStateId(item.runNumber)
-        return (item.groupingScheme, stateId, item.useLiteMode)
+    @staticmethod
+    def key(item: GroceryListItem, location: GroupingLocation) -> GroupingKey:
+        return (item.groupingScheme, location.stateId, item.useLiteMode)
 
-    def updateFromADS(self, key: Tuple[str, str, bool], workspace: WorkspaceName):
-        """Make the entry for the key agree with the ADS, for the workspace that it names."""
-        if self.workspaceOps.workspaceDoesExist(workspace) and self.entries.get(key) is None:
-            self.entries[key] = workspace
-        elif self.entries.get(key) is not None and not self.workspaceOps.workspaceDoesExist(workspace):
-            del self.entries[key]
+    def lookup(self, item: GroceryListItem, location: GroupingLocation) -> Tuple[WorkspaceName, bool]:
+        workspace = self.entries.get(self.key(item, location))
+        if workspace is None:
+            return location.workspace, False
+        return workspace, self.workspaceOps.workspaceDoesExist(workspace)
 
-    def lookup(self, item: GroceryListItem, proposedName: WorkspaceName) -> Tuple[WorkspaceName, bool]:
-        key = self.key(item)
-        workspace = self.entries.get(key, proposedName)
-        self.updateFromADS(key, workspace)
-        return workspace, key in self.entries
+    def beforeLoad(self, item: GroceryListItem, location: GroupingLocation):  # noqa: ARG002
+        # A workspace of that name is not this key's grouping, and a loader does not replace a resident workspace.
+        self.discard(location.workspace)
 
-    def record(self, item: GroceryListItem, workspace: WorkspaceName):
-        self.entries[self.key(item)] = workspace
+    def record(self, item: GroceryListItem, location: GroupingLocation, workspace: WorkspaceName):
+        key = self.key(item, location)
+        # The load replaced any workspace of that name: an entry of another key no longer names its grouping.
+        self._forget(workspace)
+        self.entries[key] = workspace
 
     def discard(self, workspace: WorkspaceName):
         self.workspaceOps.deleteWorkspaceUnconditional(workspace)
-        for key in [key for key, entry in self.entries.items() if entry == workspace]:
-            del self.entries[key]
+        self._forget(workspace)
 
     def rebuild(self):
         """Drop the entries whose workspaces are no longer in the ADS."""
-        for key, workspace in self.entries.copy().items():
-            self.updateFromADS(key, workspace)
+        self.entries = {
+            key: workspace for key, workspace in self.entries.items() if self.workspaceOps.workspaceDoesExist(workspace)
+        }
 
     def cachedWorkspaces(self) -> List[WorkspaceName]:
         return list(self.entries.values())
+
+    def _forget(self, workspace: WorkspaceName):
+        self.entries = {key: entry for key, entry in self.entries.items() if entry != workspace}

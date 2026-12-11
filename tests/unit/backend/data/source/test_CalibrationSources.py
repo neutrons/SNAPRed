@@ -7,6 +7,7 @@ import pytest
 from mantid.simpleapi import DeleteWorkspace, mtd
 from util.Config_helpers import Config_override
 from util.helpers import createCompatibleDiffCalTable
+from util.instrumentDonors_helpers import mockInstrumentDonors
 
 from snapred.backend.dao.indexing.Versioning import VERSION_START, VersionState
 from snapred.backend.dao.ingredients.GroceryListItem import GroceryListItem
@@ -51,8 +52,7 @@ def recordSource(product, rec=None, tmp_path=Path("/calib"), resolution=Resoluti
     dataService.calibrationDataPath.return_value = tmp_path
     grocer = mock.Mock()
     grocer.executeRecipe.return_value = {"result": True, "loader": "LoadCalibrationWorkspaces"}
-    donors = mock.Mock()
-    donors.fetch.return_value = "donor"
+    donors = mockInstrumentDonors()
     ops = mock.Mock()
     ops.workspaceDoesExist.side_effect = lambda name: name in resident
     source = CalibrationVersionSource(product, resolution, dataService, grocer, ops, donors)
@@ -228,7 +228,7 @@ def test_file_source(product, name):
     grocer.executeRecipe.return_value = {"result": True, "loader": "LoadCalibrationWorkspaces"}
     ops = mock.Mock()
     ops.workspaceDoesExist.return_value = False
-    source = CalibrationFileSource(product, Resolution.LITE, grocer, ops, mock.Mock())
+    source = CalibrationFileSource(product, Resolution.LITE, grocer, ops, mockInstrumentDonors())
     assert source.kind == DataSourceKind.CALIBRATION_FILE
     assert not source.available(item())
     assert not source.exclusiveFor(item())

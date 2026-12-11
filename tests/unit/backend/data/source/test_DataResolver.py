@@ -11,6 +11,7 @@ from snapred.backend.data.source.DataCache import (
     ResidentDataCache,
     ResidentOnlyDataCache,
     SingleEntryDataCache,
+    UncachedDataCache,
 )
 from snapred.backend.data.source.DataResolver import DataResolver
 from snapred.backend.data.source.DataSourceKind import DataSourceKind
@@ -248,13 +249,13 @@ def test_resident_cache_policy():
     ops.workspaceDoesExist.return_value = True
     cache = ResidentDataCache(ops)
     # A resident workspace is reused, whether or not it was loaded through the cache:
-    assert cache.lookup(item(), "ws") == ("ws", True)
+    assert cache.lookup(item(), DataLocation(workspace="ws")) == ("ws", True)
     ops.workspaceDoesExist.return_value = False
-    assert cache.lookup(item(), "ws") == ("ws", False)
-    cache.beforeLoad(item(), "ws")
+    assert cache.lookup(item(), DataLocation(workspace="ws")) == ("ws", False)
+    cache.beforeLoad(item(), DataLocation(workspace="ws"))
     assert cache.cachedWorkspaces() == []
     # but only those that were loaded are its cached workspaces.
-    cache.record(item(), "ws")
+    cache.record(item(), DataLocation(workspace="ws"), "ws")
     assert cache.cachedWorkspaces() == ["ws"]
     ops.deleteWorkspaceUnconditional.assert_not_called()
 
@@ -262,8 +263,8 @@ def test_resident_cache_policy():
 def test_resident_cache_discard_and_rebuild():
     ops = mock.Mock()
     cache = ResidentDataCache(ops)
-    cache.record(item(), "ws_1")
-    cache.record(item(), "ws_2")
+    cache.record(item(), DataLocation(workspace="ws_1"), "ws_1")
+    cache.record(item(), DataLocation(workspace="ws_2"), "ws_2")
     cache.discard("ws_1")
     ops.deleteWorkspaceUnconditional.assert_called_once_with("ws_1")
     assert cache.cachedWorkspaces() == ["ws_2"]
@@ -275,16 +276,16 @@ def test_resident_cache_discard_and_rebuild():
 def test_single_entry_cache_discard_and_rebuild():
     ops = mock.Mock()
     cache = SingleEntryDataCache(ops)
-    cache.record(item(), "ws")
+    cache.record(item(), DataLocation(workspace="ws"), "ws")
     with pytest.raises(RuntimeError, match=r"holds 'ws': it cannot also hold 'ws_other'"):
-        cache.record(item(), "ws_other")
+        cache.record(item(), DataLocation(workspace="ws_other"), "ws_other")
     ops.workspaceDoesExist.return_value = True
     cache.rebuild()
     assert cache.cachedWorkspaces() == ["ws"]
     ops.workspaceDoesExist.return_value = False
     cache.rebuild()
     assert cache.cachedWorkspaces() == []
-    cache.record(item(), "ws")
+    cache.record(item(), DataLocation(workspace="ws"), "ws")
     cache.discard("ws")
     ops.deleteWorkspaceUnconditional.assert_called_once_with("ws")
 
@@ -297,10 +298,10 @@ class RenamingCache(DataCache):
         self.name = name
         self.recorded = []
 
-    def lookup(self, item, proposedName):  # noqa: ARG002
+    def lookup(self, item, location):  # noqa: ARG002
         return self.name, self.ops.workspaceDoesExist(self.name)
 
-    def record(self, item, workspace):
+    def record(self, item, location, workspace):  # noqa: ARG002
         self.recorded.append((item.runNumber, workspace))
 
     def discard(self, workspace):
@@ -337,7 +338,23 @@ def test_resident_only_cache_holds_nothing():
     ops.workspaceDoesExist.return_value = True
     cache = ResidentOnlyDataCache(ops)
     # A resident workspace is reused,
-    assert cache.lookup(item(), "ws") == ("ws", True)
+    assert cache.lookup(item(), DataLocation(workspace="ws")) == ("ws", True)
     # but a workspace that was loaded through the cache is not one of its cached workspaces.
-    cache.record(item(), "ws")
+    cache.record(item(), DataLocation(workspace="ws"), "ws")
     assert cache.cachedWorkspaces() == []
+
+
+def test_uncached_cache_reuses_nothing():
+    ops = mock.Mock()
+    ops.workspaceDoesExist.return_value = True
+    cache = UncachedDataCache(ops)
+    # A resident workspace is loaded over.
+    assert cache.lookup(item(), DataLocation(workspace="ws")) == ("ws", False)
+    # It is deleted first: a loader does not replace a resident workspace.
+    cache.beforeLoad(item(), DataLocation(workspace="ws"))
+    ops.deleteWorkspaceUnconditional.assert_called_once_with("ws")
+    cache.record(item(), DataLocation(workspace="ws"), "ws")
+    assert cache.cachedWorkspaces() == []
+    ops.deleteWorkspaceUnconditional.reset_mock()
+    cache.discard("ws")
+    ops.deleteWorkspaceUnconditional.assert_called_once_with("ws")
