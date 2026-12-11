@@ -1,3 +1,5 @@
+from dataclasses import dataclass
+from pathlib import Path
 from typing import Optional
 
 from snapred.backend.dao.ingredients import GroceryListItem
@@ -17,12 +19,19 @@ def monitorName(runNumber: str) -> WorkspaceName:
     return wng.monitor().runNumber(runNumber).build()
 
 
+@dataclass(frozen=True)
+class MonitorLocation(DataLocation):
+    """The native NeXus file of a run."""
+
+    filePath: Path
+
+
 class MonitorSource(NamedDataSource):
     """
     The monitor of a run, from its native NeXus file.  A monitor has no lite-mode form: this source is native only.
 
-    It is always available: if the run has no IPTS directory, the load raises an error that `ReductionService`
-    recognizes, by its message.
+    It is always available.  If the run has no IPTS directory (as for live data during diagnostic runs), `locate`
+    raises an error, with the same message as `LocalDataService`'s: that error propagates.
     """
 
     def __init__(self, dataService, grocer):
@@ -37,14 +46,13 @@ class MonitorSource(NamedDataSource):
     def available(self, item: GroceryListItem) -> bool:  # noqa: ARG002
         return True
 
-    def locate(self, item: GroceryListItem) -> Optional[DataLocation]:
-        return DataLocation(workspace=monitorName(item.runNumber))
-
-    def loadFrom(self, item: GroceryListItem, location: DataLocation) -> SourcedData:
-        # Warning: `filePath` will be `None` if no IPTS directory exists!
-        #   This situation occurs during diagnostic runs in live-data mode.
+    def locate(self, item: GroceryListItem) -> Optional[MonitorLocation]:
+        # `filePath` is `None` if the run has no IPTS directory.
         filePath = self.dataService.createNeutronFilePath(item.runNumber, False)
-        if not bool(filePath):
+        if not filePath:
             raise RuntimeError(f"Cannot find IPTS directory for run '{item.runNumber}'")
-        data = self.grocer.executeRecipe(str(filePath), location.workspace, LOADER)
+        return MonitorLocation(workspace=monitorName(item.runNumber), filePath=Path(filePath))
+
+    def loadFrom(self, item: GroceryListItem, location: MonitorLocation) -> SourcedData:  # noqa: ARG002
+        data = self.grocer.executeRecipe(str(location.filePath), location.workspace, LOADER)
         return self._sourced(location.workspace, data["loader"])

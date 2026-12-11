@@ -9,7 +9,7 @@ Live data without a run number (its 'run_number' log is missing, or 0: between r
 been set up) is registered under `ReservedRunNumber.LIVE`.
 
 The registration is removed at the end of each update, through the ``workspace/unregisterNeutronData``
-endpoint, whether or not the reduction succeeds: a registration never outlives the update that made it.
+endpoint, whether or not the reduction succeeds.
 
 The checks are logged (to stdout, and by livereduce to 'livereduce.log') as ``OK``/``FAIL`` lines, then one
 summary line per update: ``ALL OK`` or ``FAIL: <n> check(s) failed``.  Nothing is saved.
@@ -124,7 +124,7 @@ class Checks:
 
 def reduceAccumulation(accumulation, useLiteMode: bool = True, report: Callable[[str], None] = logger.info) -> bool:
     """
-    Register the accumulation workspace for its run, and reduce the run.
+    Register the accumulation workspace for its run, reduce the run, then remove the registration.
 
     `accumulation` is the workspace (or its name) that ``StartLiveData`` passes to the post-processing
     script.  Returns whether every check passed.
@@ -150,6 +150,10 @@ def _reduceAccumulation(accumulation: str, useLiteMode: bool, report: Callable[[
         "workspace/registerNeutronData", RegisterNeutronDataRequest(runNumber=runNumber, workspace=accumulation)
     )
     check("registration succeeds", response.code == ResponseCode.OK)
+    if response.code != ResponseCode.OK:
+        # There is no registration to reduce from, or to remove.
+        report(check.summary())
+        return False
 
     try:
         # As the GUI does, before each reduction.
@@ -192,9 +196,17 @@ def _reduceAccumulation(accumulation: str, useLiteMode: bool, report: Callable[[
             if workspace and mtd.doesExist(workspace):
                 DeleteWorkspace(workspace)
 
-        check("the accumulation workspace still exists", mtd.doesExist(accumulation))
-        check("the accumulation workspace has no dataSource tag", _log(accumulation, dataSourceLog) is None)
-        check("the accumulation workspace has the same events", mtd[accumulation].getNumberEvents() == eventCount)
+        # If the reduction removed the accumulation workspace, each of these checks fails: none raises.
+        exists = mtd.doesExist(accumulation)
+        check("the accumulation workspace still exists", exists)
+        check("the accumulation workspace has no dataSource tag", exists and _log(accumulation, dataSourceLog) is None)
+        check(
+            "the accumulation workspace has the same events",
+            exists and mtd[accumulation].getNumberEvents() == eventCount,
+        )
+    except Exception as e:  # noqa: BLE001
+        # A failed check, not a failed post-processing step: the update still reports its summary.
+        check(f"the update completes ({type(e).__name__}: {e})", False)
     finally:
         # Remove the registration, even if the reduction failed.  The accumulation workspace is not deleted:
         #   livereduce owns it.

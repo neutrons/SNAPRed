@@ -18,7 +18,12 @@ from snapred.backend.data.source.CalibrationSources import (
     diffCalTableExtension,
     diffCalTableName,
 )
-from snapred.backend.data.source.DataCache import ResidentDataCache, ResidentOnlyDataCache, SingleEntryDataCache
+from snapred.backend.data.source.DataCache import (
+    ResidentDataCache,
+    ResidentOnlyDataCache,
+    SingleEntryDataCache,
+    UncachedDataCache,
+)
 from snapred.backend.data.source.DataProducts import DataProducts
 from snapred.backend.data.source.GroupingSources import GroupingDataCache, GroupingFileSource, groupingWorkspaceName
 from snapred.backend.data.source.InstrumentDonors import InstrumentDonors
@@ -134,9 +139,12 @@ class GroceryService:
                 [ReductionOutputSource(resolution, self.dataService, self.grocer, self.instrumentDonors)],
                 residentOnly,
             )
-        # A monitor has no lite-mode form.
+        # A monitor has no lite-mode form.  It is loaded at each fetch: the reduction changes it in place.
         self.dataProducts.add(
-            Product.MONITOR, Resolution.NATIVE, [MonitorSource(self.dataService, self.grocer)], residentOnly
+            Product.MONITOR,
+            Resolution.NATIVE,
+            [MonitorSource(self.dataService, self.grocer)],
+            UncachedDataCache(self.workspaceOps),
         )
 
     def _defaultClass(self, val, clazz):

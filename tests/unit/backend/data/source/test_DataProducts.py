@@ -4,7 +4,12 @@ import pytest
 
 from snapred.backend.dao.ingredients.GroceryListItem import GroceryListItem
 from snapred.backend.data.GroceryService import GroceryService
-from snapred.backend.data.source.DataCache import ResidentDataCache, ResidentOnlyDataCache, SingleEntryDataCache
+from snapred.backend.data.source.DataCache import (
+    ResidentDataCache,
+    ResidentOnlyDataCache,
+    SingleEntryDataCache,
+    UncachedDataCache,
+)
 from snapred.backend.data.source.DataProducts import DataProducts
 from snapred.backend.data.source.DataSource import DataSource
 from snapred.backend.data.source.DataSourceKind import DataSourceKind
@@ -190,7 +195,7 @@ def test_groceryService_monitor_is_native_only():
     service = GroceryService(dataService=mock.Mock())
     monitor = service.dataProducts.resolver(Product.MONITOR, Resolution.NATIVE)
     assert set(monitor.sources.sources) == {K.NEXUS_FILE}
-    assert type(monitor.cache) is ResidentOnlyDataCache
+    assert type(monitor.cache) is UncachedDataCache
     with pytest.raises(RuntimeError, match=r"has no sources at lite resolution"):
         service.dataProducts.resolver(Product.MONITOR, Resolution.LITE)
 
