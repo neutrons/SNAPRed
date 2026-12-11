@@ -69,10 +69,9 @@ class LiveListenerSource(DataSource):
         data = self.grocer.executeRecipe(
             workspace=outputWorkspace, loader=self.LOADER, loaderArgs=json.dumps(loaderArgs)
         )
-        # `executeRecipe` raises if the load fails, so `result` is normally true.
-        if data["result"]:
-            self._checkRunStatus(data, runNumber, liveDataArgs, outputWorkspace)
-            self._checkRunNumber(runNumber, liveDataArgs, outputWorkspace)
+        # `executeRecipe` raises if the load does not succeed.
+        self._checkRunStatus(data, runNumber, liveDataArgs, outputWorkspace)
+        self._checkRunNumber(runNumber, liveDataArgs, outputWorkspace)
         return self._sourced(outputWorkspace, data["loader"])
 
     def _checkRunStatus(self, data, runNumber: str, liveDataArgs, workspace: WorkspaceName):

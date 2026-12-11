@@ -670,14 +670,6 @@ class TestGroceryService(unittest.TestCase):
         assert self.fetchedWSname in errorMessage
         assert mockFilename in errorMessage
 
-    def test_fetch_false(self):
-        # this is some file that it can't load
-        self.instance.grocer.executeRecipe = mock.Mock(return_value={"result": False})
-        with pytest.raises(RuntimeError) as e:
-            self.instance.fetchWorkspace(self.sampleWSFilePath, self.fetchedWSname, loader="")
-        assert self.fetchedWSname in str(e.value)
-        assert self.sampleWSFilePath in str(e.value)
-
     def test_fetch_grouping(self):
         groupFilepath = Resource.getPath("inputs/testInstrument/fakeSNAPFocGroup_Natural.xml")
         self._patchGroupingFilename(groupFilepath)
@@ -769,15 +761,6 @@ class TestGroceryService(unittest.TestCase):
             fetchMethod.assert_called_once_with(groceryList[i])
         self.instance.fetchGroupingDefinition.assert_called_once_with(groceryList[2])
         self.instance._validateWorkspaceInstrument.assert_called()
-
-    def test_fetch_grocery_list_fails(self):
-        self.instance.fetchNeutronDataSingleUse = mock.Mock(
-            return_value={"result": False, "workspace": "unimportant", "loader": ""}
-        )
-        groceryList = GroceryListItem.builder().native().neutron(self.runNumber).dirty().buildList()
-        with pytest.raises(RuntimeError) as e:
-            self.instance.fetchGroceryList(groceryList)
-        print(str(e.value))
 
     def test_fetch_grocery_list_diffcal_fails(self):
         groceryList = GroceryListItem.builder().native().diffcal(self.runNumber).buildList()

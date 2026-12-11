@@ -527,11 +527,9 @@ class GroceryService:
         else:
             try:
                 data = self.grocer.executeRecipe(filePath, name, loader)
-            except RuntimeError:
+            except RuntimeError as e:
                 # Mantid's error message is not particularly useful, although it's logged in any case
-                data = {"result": False}
-            if not data["result"]:
-                raise RuntimeError(f"unable to load workspace {name} from {filePath}")
+                raise RuntimeError(f"unable to load workspace {name} from {filePath}") from e
         return data
 
     def fetchNeutronDataSingleUse(self, item: GroceryListItem) -> Dict[str, Any]:
@@ -846,13 +844,8 @@ class GroceryService:
                 # The loader is not always set but *should* be at least for neutron/norm data.
                 # Validate the instrument and pixel count.
                 self._validateWorkspaceInstrument(item, result["workspace"])
-            # check that the fetch operation succeeded and if so append the workspace
-            if result["result"] is True:
-                groceries.append(result["workspace"])
-            else:
-                # NOTE: When would it ever be false?  We should throw exceptions as early as possible.
-                #       and rely on native error handling.
-                raise RuntimeError(f"Error fetching item {item.model_dump_json(indent=2)}")
+            # A fetch that does not succeed raises.
+            groceries.append(result["workspace"])
 
         return groceries
 
