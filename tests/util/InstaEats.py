@@ -27,9 +27,11 @@ from util.WhateversInTheFridge import WhateversInTheFridge
 from snapred.backend.dao.ingredients import GroceryListItem
 from snapred.backend.dao.state import DetectorState
 from snapred.backend.data.GroceryService import GroceryService
+from snapred.backend.data.source.GroupingSources import groupingWorkspaceName
 from snapred.backend.error.LiveDataState import LiveDataState
 from snapred.meta.Config import Config, Resource
 from snapred.meta.decorators.Singleton import Singleton
+from snapred.meta.InternalConstants import ReservedGroupingScheme
 from snapred.meta.mantid.WorkspaceNameGenerator import WorkspaceName
 
 
@@ -50,6 +52,9 @@ class InstaEats(GroceryService):
         self.groupingMap = self.dataService._readDefaultGroupingMap()
         self.testInstrumentFile = Resource.getPath("inputs/testInstrument/fakeSNAP_Definition.xml")
         self.instrumentDonorWorkspace = mtd.unique_name(prefix="_instrument_donor")
+        # As before: unlike `GroceryService`, a grouping is cached by run number, not by state.
+        #   (<grouping scheme>, run number, useLiteMode) -> <workspace name>
+        self.groupingsByRun: Dict[Tuple[str, str, bool], WorkspaceName] = {}
         self.grocer.executeRecipe = mock.Mock(
             side_effect=lambda filename="", workspace="", loader="", *args, **kwargs: (
                 {"result": True, "loader": loader, "workspace": workspace}
@@ -68,8 +73,8 @@ class InstaEats(GroceryService):
         return self.getIPTS(runNumber) / (Config[pre] + str(runNumber) + Config[ext])
 
     @validate_call
-    def _createGroupingFilename(self, runNumber: str, groupingScheme: str, useLiteMode: bool) -> str:
-        if groupingScheme == "Lite":
+    def _groupingFilename(self, runNumber: str, groupingScheme: str, useLiteMode: bool) -> str:
+        if groupingScheme == ReservedGroupingScheme.LITE:
             path = str(Config["instrument.lite.map.file"])
         else:
             path = self.groupingMap.getMap(useLiteMode)[groupingScheme].definition
@@ -168,7 +173,7 @@ class InstaEats(GroceryService):
 
         self.neutronData.cache.updateFromADS(runNumber, useLiteMode)
 
-        key = self._key(runNumber, useLiteMode)
+        key = (runNumber, useLiteMode)
         rawWorkspaceName: WorkspaceName = self._createRawNeutronWorkspaceName(runNumber, useLiteMode)
         nativeRawWorkspaceName: WorkspaceName = self._createRawNeutronWorkspaceName(runNumber, False)
 
@@ -180,7 +185,7 @@ class InstaEats(GroceryService):
         if not success and not liveDataMode:
             liteModeFilePath: Path = self._createNeutronFilename(runNumber, True)
             nativeModeFilePath: Path = self._createNeutronFilename(runNumber, False)
-            cachedNativeMode = self.neutronData.cache.loadedRuns.get(self._key(runNumber, False)) is not None
+            cachedNativeMode = self.neutronData.cache.loadedRuns.get((runNumber, False)) is not None
 
             match (useLiteMode, cachedNativeMode, liteModeFilePath.exists(), nativeModeFilePath.exists()):
                 # THERE ARE MANY SPECIAL CASES HERE, but basically the end result of a cached fetch will be
@@ -203,10 +208,10 @@ class InstaEats(GroceryService):
 
                 case (True, _, _, True):
                     # lite mode and native exists on disk
-                    goingNative = self._key(runNumber, False)
+                    goingNative = (runNumber, False)
                     data = self.grocer.executeRecipe(str(nativeModeFilePath), nativeRawWorkspaceName, loader="")
-                    self.neutronData.cache.loadedRuns[self._key(*goingNative)] = 0
-                    self.neutronData.cache.uncacheableKeys.append(self._key(*goingNative))
+                    self.neutronData.cache.loadedRuns[goingNative] = 0
+                    self.neutronData.cache.uncacheableKeys.append(goingNative)
                     convertToLiteMode = True
                     success = True
 
@@ -257,8 +262,8 @@ class InstaEats(GroceryService):
                         raise RuntimeError(
                             f"Neutron data for run '{runNumber}' is not present on disk, nor is it the live-data run"
                         )
-                    self.neutronData.cache.loadedRuns[self._key(runNumber, False)] = 0
-                    self.neutronData.cache.uncacheableKeys.append(self._key(runNumber, False))
+                    self.neutronData.cache.loadedRuns[(runNumber, False)] = 0
+                    self.neutronData.cache.uncacheableKeys.append((runNumber, False))
                     success = True
             else:
                 raise RuntimeError(
@@ -292,20 +297,18 @@ class InstaEats(GroceryService):
         self.neutronData.cache.clearUncacheable()
 
     def fetchGroupingDefinition(self, item: GroceryListItem) -> Dict[str, Any]:
-        key = self._key(item.groupingScheme, item.runNumber, item.useLiteMode)
-        workspaceName = self._createGroupingWorkspaceName(item.groupingScheme, item.runNumber, item.useLiteMode)
+        key = (item.groupingScheme, item.runNumber, item.useLiteMode)
+        workspaceName = groupingWorkspaceName(item.groupingScheme, item.runNumber, item.useLiteMode)
 
-        self._updateGroupingCacheFromADS(key, workspaceName)
-        groupingIsLoaded = self._loadedGroupings.get(key) is not None
-
-        if groupingIsLoaded:
+        if self.workspaceDoesExist(workspaceName):
+            self.groupingsByRun.setdefault(key, workspaceName)
             data = {
                 "result": True,
                 "loader": "cached",
                 "workspace": workspaceName,
             }
         else:
-            filename = self._createGroupingFilename(item.runNumber, item.groupingScheme, item.useLiteMode)
+            filename = self._groupingFilename(item.runNumber, item.groupingScheme, item.useLiteMode)
             groupingLoader = "LoadGroupingDefinition"
 
             # Unless overridden: use a cached workspace as the instrument donor.
@@ -324,9 +327,18 @@ class InstaEats(GroceryService):
                 "loader": groupingLoader,
                 "workspace": workspaceName,
             }
-            self._loadedGroupings[key] = data["workspace"]
+            self.groupingsByRun[key] = workspaceName
 
         return data
+
+    def getCachedWorkspaces(self):
+        return list({*super().getCachedWorkspaces(), *self.groupingsByRun.values()})
+
+    def rebuildGroupingCache(self):
+        super().rebuildGroupingCache()
+        self.groupingsByRun = {
+            key: workspace for key, workspace in self.groupingsByRun.items() if self.workspaceDoesExist(workspace)
+        }
 
     def fetchCompatiblePixelMask(self, maskWSName, runNumber, useLiteMode):
         CreateSampleWorkspace(

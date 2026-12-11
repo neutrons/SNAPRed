@@ -1,8 +1,7 @@
 # ruff: noqa: F811
-import json
 from collections.abc import Iterable
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional
 
 import numpy as np
 from mantid.dataobjects import MaskWorkspace
@@ -19,14 +18,22 @@ from snapred.backend.data.source.CalibrationSources import (
     diffCalTableExtension,
     diffCalTableName,
 )
-from snapred.backend.data.source.DataCache import ResidentDataCache, SingleEntryDataCache
+from snapred.backend.data.source.DataCache import (
+    ResidentDataCache,
+    ResidentOnlyDataCache,
+    SingleEntryDataCache,
+    UncachedDataCache,
+)
 from snapred.backend.data.source.DataProducts import DataProducts
+from snapred.backend.data.source.GroupingSources import GroupingDataCache, GroupingFileSource
 from snapred.backend.data.source.InstrumentDonors import InstrumentDonors
+from snapred.backend.data.source.MonitorSource import MonitorSource
 from snapred.backend.data.source.NeutronDataCache import NeutronDataCache
 from snapred.backend.data.source.NeutronDataRegistrations import NeutronDataRegistrations
 from snapred.backend.data.source.NeutronDataSources import NeutronDataSources
 from snapred.backend.data.source.NormalizationSource import NormalizationVersionSource
 from snapred.backend.data.source.Product import Product
+from snapred.backend.data.source.ReductionOutputSource import ReductionOutputSource
 from snapred.backend.data.source.Resolution import Resolution
 from snapred.backend.data.source.SourcedData import CACHED_LOADER
 from snapred.backend.data.source.WorkspaceOperations import WorkspaceOperations
@@ -37,6 +44,7 @@ from snapred.backend.service.WorkspaceMetadataService import WorkspaceMetadataSe
 from snapred.meta.Config import Config
 from snapred.meta.decorators.ConfigDefault import ConfigDefault, ConfigValue
 from snapred.meta.decorators.Singleton import Singleton
+from snapred.meta.InternalConstants import ReservedGroupingScheme
 from snapred.meta.mantid.WorkspaceNameGenerator import (
     NameBuilder,
     WorkspaceName,
@@ -70,11 +78,6 @@ class GroceryService:
 
         self.workspaceMetadataService = WorkspaceMetadataService()
 
-        # Cache maps to workspace names, for various purposes
-
-        #   -- (<grouping scheme>, stateId, useLiteMode) -> <workspace name>
-        self._loadedGroupings: Dict[Tuple[str, str, bool], str] = {}
-
         self.grocer = FetchGroceriesRecipe()
         self.mantidSnapper = MantidSnapper(None, "Utensils")
         # The ADS operations, shared with the data sources.
@@ -90,6 +93,8 @@ class GroceryService:
         self.dataProducts = DataProducts(self.workspaceOps)
         #   Only the last normalization that was loaded is kept.
         self.normalizationCache = SingleEntryDataCache(self.workspaceOps)
+        #   A grouping is reused for every run of the same state, at the same resolution.
+        self.groupingCache = GroupingDataCache(self.workspaceOps)
         self._addDataProducts()
 
     def _addDataProducts(self):
@@ -99,6 +104,8 @@ class GroceryService:
         """
         # Reused while resident in the ADS.
         resident = ResidentDataCache(self.workspaceOps)
+        #   ...but not cached workspaces: `clearADS` deletes them.
+        residentOnly = ResidentOnlyDataCache(self.workspaceOps)
         for resolution in Resolution:
             for product in (Product.DIFFCAL_TABLE, Product.DIFFCAL_MASK):
                 self.dataProducts.add(
@@ -120,19 +127,30 @@ class GroceryService:
                 [NormalizationVersionSource(resolution, self.dataService, self.grocer)],
                 self.normalizationCache,
             )
+            self.dataProducts.add(
+                Product.GROUPING,
+                resolution,
+                [GroupingFileSource(resolution, self.dataService, self.grocer, self.instrumentDonors)],
+                self.groupingCache,
+            )
+            self.dataProducts.add(
+                Product.REDUCTION_PIXEL_MASK,
+                resolution,
+                [ReductionOutputSource(resolution, self.dataService, self.grocer, self.instrumentDonors)],
+                residentOnly,
+            )
+        # A monitor has no lite-mode form.  It is loaded at each fetch: the reduction changes it in place.
+        self.dataProducts.add(
+            Product.MONITOR,
+            Resolution.NATIVE,
+            [MonitorSource(self.dataService, self.grocer)],
+            UncachedDataCache(self.workspaceOps),
+        )
 
     def _defaultClass(self, val, clazz):
         if val is None:
             val = clazz()
         return val
-
-    def _key(self, *tokens: Tuple[Any, ...]) -> Tuple[Any, ...]:
-        """
-        Creates keys used for accessing workspaces from the various cache maps
-        """
-        # Each token needs to be separately hashable, but beyond that,
-        #   enforcing key consistency over distinct cache maps seemed to be overkill.
-        return tokens
 
     def rebuildCache(self):
         """
@@ -153,8 +171,7 @@ class GroceryService:
         """
         Rebuild the grouping cache
         """
-        for key, ws in self._loadedGroupings.copy().items():
-            self._updateGroupingCacheFromADS(key, ws)
+        self.groupingCache.rebuild()
 
     def rebuildInstrumentCache(self):
         """
@@ -169,25 +186,10 @@ class GroceryService:
         """
         cachedWorkspaces = set()
         cachedWorkspaces.update(self.neutronData.cache.cachedWorkspaces())
-        cachedWorkspaces.update(self._loadedGroupings.values())
         cachedWorkspaces.update(self.instrumentDonors.cachedWorkspaces())
         cachedWorkspaces.update(self.dataProducts.cachedWorkspaces())
 
         return list(cachedWorkspaces)
-
-    def _updateGroupingCacheFromADS(self, key, workspace):
-        """
-        Ensure cache consistency for a single grouping workspace.
-
-        :param key: the cache key fof the grouping workspace
-        :type key: tuple, generated by _key()
-        :param workspace: the purported workspace name in the ADS
-        :type workspace: WorkspaceName
-        """
-        if self.workspaceDoesExist(workspace) and self._loadedGroupings.get(key) is None:
-            self._loadedGroupings[key] = workspace
-        elif self._loadedGroupings.get(key) is not None and not self.workspaceDoesExist(workspace):
-            del self._loadedGroupings[key]
 
     ## FILENAME METHODS
 
@@ -209,15 +211,6 @@ class GroceryService:
         return self.dataService.createNeutronFilePath(runNumber, useLiteMode)
 
     @validate_call
-    def _createGroupingFilename(self, runNumber: str, groupingScheme: str, useLiteMode: bool) -> str:
-        if groupingScheme == "Lite":
-            path = str(Config["instrument.lite.map.file"])
-        else:
-            groupingMap = self.dataService.readGroupingMap(runNumber)
-            path = groupingMap.getMap(useLiteMode)[groupingScheme].definition
-        return str(path)
-
-    @validate_call
     def _createDiffCalOutputWorkspaceFilename(self, item: GroceryListItem) -> str:
         ext = Config["calibration.diffraction.output.extension"]
         return str(
@@ -231,16 +224,6 @@ class GroceryService:
         return str(
             self._getCalibrationDataPath(item.useLiteMode, item.diffCalVersion, item.state)
             / (self._createDiffCalOutputWorkspaceName(item) + ext)
-        )
-
-    @validate_call
-    def _createReductionPixelMaskWorkspaceFilename(self, runNumber: str, useLiteMode: bool, timestamp: float) -> str:
-        return str(
-            Path(self._getReductionDataPath(runNumber, useLiteMode, timestamp))
-            / (
-                self._createReductionPixelMaskWorkspaceName(runNumber, useLiteMode, timestamp)
-                + self.diffcalTableFileExtension
-            )
         )
 
     ## WORKSPACE NAME METHODS
@@ -260,13 +243,6 @@ class GroceryService:
             .auxiliary(wng.Auxiliary.cachedCopy(numCopies))
             .build()
         )
-
-    def _createGroupingWorkspaceName(self, groupingScheme: str, runNumber: str, useLiteMode: bool) -> WorkspaceName:
-        # TODO: use WNG here!
-        if groupingScheme == "Lite":
-            return wng.liteDataMap().build()
-        instr = "lite" if useLiteMode else "native"
-        return f"__{Config['grouping.workspacename.' + instr]}_{groupingScheme}_{runNumber}"
 
     def _createDiffCalInputWorkspaceName(self, runNumber: str) -> WorkspaceName:
         return wng.diffCalInput().runNumber(runNumber).build()
@@ -313,14 +289,6 @@ class GroceryService:
         version: Optional[int],
     ) -> WorkspaceName:
         return wng.diffCalMask().runNumber(runNumber).version(version).build()
-
-    def _createReductionPixelMaskWorkspaceName(
-        self,
-        runNumber: str,
-        useLiteMode: bool,  # noqa: ARG002
-        timestamp: Optional[float],
-    ) -> WorkspaceName:
-        return wng.reductionPixelMask().runNumber(runNumber).timestamp(timestamp).build()
 
     ## ACCESSING WORKSPACES
     """
@@ -529,18 +497,6 @@ class GroceryService:
         """
         return self.dataService.calibrationDataPath(useLiteMode, state, version)
 
-    @validate_call
-    def _getReductionDataPath(self, runNumber: str, useLiteMode: bool, timestamp: float) -> str:
-        """
-        Get a path to the directory with the reduction data
-
-        :param runNumber: a run number, whose state will be looked up
-        :type runNumber: str
-        :param timestamp: the reduction timestamp to use in the lookup
-        :type timestamp: float
-        """
-        return self.dataService.reductionDataPath(runNumber, useLiteMode, timestamp)
-
     def fetchWorkspace(self, filePath: str, name: WorkspaceName, loader: str = "") -> Dict[str, Any]:
         """
         Will fetch a workspace given a name and a path.
@@ -569,11 +525,9 @@ class GroceryService:
         else:
             try:
                 data = self.grocer.executeRecipe(filePath, name, loader)
-            except RuntimeError:
+            except RuntimeError as e:
                 # Mantid's error message is not particularly useful, although it's logged in any case
-                data = {"result": False}
-            if not data["result"]:
-                raise RuntimeError(f"unable to load workspace {name} from {filePath}")
+                raise RuntimeError(f"unable to load workspace {name} from {filePath}") from e
         return data
 
     def fetchNeutronDataSingleUse(self, item: GroceryListItem) -> Dict[str, Any]:
@@ -629,7 +583,7 @@ class GroceryService:
         :return: the name of the loaded lite data map
         :rtype: WorkspaceName
         """
-        item = GroceryListItem.builder().grouping("Lite").build()
+        item = GroceryListItem.builder().grouping(ReservedGroupingScheme.LITE).build()
         return self.fetchGroupingDefinition(item)["workspace"]
 
     def fetchGroupingDefinition(self, item: GroceryListItem) -> Dict[str, Any]:
@@ -646,39 +600,8 @@ class GroceryService:
 
         :rtype: Dict[str, Any]
         """
-        stateId, _ = self.dataService.generateStateId(item.runNumber)
-        key = self._key(item.groupingScheme, stateId, item.useLiteMode)
-        workspaceName = self._createGroupingWorkspaceName(item.groupingScheme, item.runNumber, item.useLiteMode)
-        workspaceName = self._loadedGroupings.get(key, workspaceName)
-
-        self._updateGroupingCacheFromADS(key, workspaceName)
-
-        if key in self._loadedGroupings:
-            data = {
-                "result": True,
-                "loader": CACHED_LOADER,
-                "workspace": workspaceName,
-            }
-        else:
-            filename = self._createGroupingFilename(item.runNumber, item.groupingScheme, item.useLiteMode)
-            groupingLoader = "LoadGroupingDefinition"
-
-            # Unless overridden: use a cached workspace as the instrument donor.
-            instrumentPropertySource, instrumentSource = (
-                ("InstrumentDonor", self._fetchInstrumentDonor(item.runNumber, item.useLiteMode))
-                if not item.instrumentPropertySource
-                else (item.instrumentPropertySource, item.instrumentSource)
-            )
-            data = self.grocer.executeRecipe(
-                filename=filename,
-                workspace=workspaceName,
-                loader=groupingLoader,
-                instrumentPropertySource=instrumentPropertySource,
-                instrumentSource=instrumentSource,
-            )
-            self._loadedGroupings[key] = data["workspace"]
-
-        return data
+        data = self.dataProducts.resolve(Product.GROUPING, item)
+        return {"result": True, "loader": data.loader, "workspace": data.workspace}
 
     def _validateWorkspaceInstrument(self, item: GroceryListItem, workspaceName: str):
         targetPixelCount = (
@@ -769,36 +692,8 @@ class GroceryService:
 
         :rtype: Dict[str, Any]
         """
-        maskWorkspaceName = self._createReductionPixelMaskWorkspaceName(
-            item.runNumber, item.useLiteMode, item.timestamp
-        )
-        if self.workspaceDoesExist(maskWorkspaceName):
-            data = {
-                "result": True,
-                "loader": CACHED_LOADER,
-                "workspace": maskWorkspaceName,
-            }
-        else:
-            filename = self._createReductionPixelMaskWorkspaceFilename(item.runNumber, item.useLiteMode, item.timestamp)
-
-            # Unless overridden: use a cached workspace as the instrument donor.
-            instrumentPropertySource, instrumentSource = (
-                ("InstrumentDonor", self._fetchInstrumentDonor(item.runNumber, item.useLiteMode))
-                if not item.instrumentPropertySource
-                else (item.instrumentPropertySource, item.instrumentSource)
-            )
-
-            # For now, reduction pixel masks share the "LoadCalibrationWorkspaces" loader
-            data = self.grocer.executeRecipe(
-                filename=filename,
-                workspace=maskWorkspaceName,
-                loader="LoadCalibrationWorkspaces",
-                instrumentPropertySource=instrumentPropertySource,
-                instrumentSource=instrumentSource,
-                loaderArgs=json.dumps({"MaskWorkspace": maskWorkspaceName}),
-            )
-
-        return data
+        data = self.dataProducts.resolve(Product.REDUCTION_PIXEL_MASK, item)
+        return {"result": True, "loader": data.loader, "workspace": data.workspace}
 
     # @validate_call # For the moment, `@validate_call` is not supported with `WorkspaceName`.
     def fetchCompatiblePixelMask(self, maskWSName: WorkspaceName, runNumber: str, useLiteMode: bool) -> WorkspaceName:
@@ -844,25 +739,10 @@ class GroceryService:
 
         return maskWSName
 
-    def _createMonitorWorkspaceName(self, runNumber: str) -> WorkspaceName:
-        # a monitor cannot be lite
-        return wng.monitor().runNumber(runNumber).build()
-
     def fetchMonitorWorkspace(self, item: GroceryListItem) -> WorkspaceName:
-        runNumber, useLiteMode = item.runNumber, False
-        workspaceName = self._createMonitorWorkspaceName(runNumber)
-
-        # monitors take ~1 second to load, probably unnecessary to cache
-
-        # Warning: `filePath` will be `None` if no IPTS directory exists!
-        #   This situation occurs during diagnostic runs in live-data mode.
-        filePath = self.createNeutronFilePath(runNumber, useLiteMode)
-        if not bool(filePath):
-            raise RuntimeError(f"Cannot find IPTS directory for run '{runNumber}'")
-
-        self.grocer.executeRecipe(str(filePath), workspaceName, "LoadNexusMonitors")
-
-        return workspaceName
+        """The monitor of the item's run, at native resolution, whatever the item's resolution."""
+        nativeItem = item.model_copy(update={"useLiteMode": False})
+        return self.dataProducts.resolve(Product.MONITOR, nativeItem).workspace
 
     def fetchNormCalForSample(self, item: GroceryListItem) -> Dict[str, Any]:
         logger.info(f"Fetching normalization workspace for run {item.runNumber}, version {item.normCalVersion}")
@@ -951,9 +831,6 @@ class GroceryService:
                 case "normalization":
                     result = self.fetchNormCalForSample(item)
                 case "reduction_pixel_mask":
-                    maskWorkspaceName = self._createReductionPixelMaskWorkspaceName(  # noqa: F841
-                        item.runNumber, item.useLiteMode, item.timestamp
-                    )
                     result = self.fetchReductionPixelMask(item)
                 case _:
                     raise RuntimeError(f"unrecognized 'workspaceType': '{item.workspaceType}'")
@@ -965,13 +842,8 @@ class GroceryService:
                 # The loader is not always set but *should* be at least for neutron/norm data.
                 # Validate the instrument and pixel count.
                 self._validateWorkspaceInstrument(item, result["workspace"])
-            # check that the fetch operation succeeded and if so append the workspace
-            if result["result"] is True:
-                groceries.append(result["workspace"])
-            else:
-                # NOTE: When would it ever be false?  We should throw exceptions as early as possible.
-                #       and rely on native error handling.
-                raise RuntimeError(f"Error fetching item {item.model_dump_json(indent=2)}")
+            # A fetch that does not succeed raises.
+            groceries.append(result["workspace"])
 
         return groceries
 
