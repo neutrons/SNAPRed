@@ -50,7 +50,6 @@ from snapred.meta.mantid.WorkspaceNameGenerator import (
     WorkspaceName,
 )
 from snapred.meta.mantid.WorkspaceNameGenerator import (
-from snapred.meta.InternalConstants import ReservedGroupingScheme
     WorkspaceNameGenerator as wng,
 )
 
