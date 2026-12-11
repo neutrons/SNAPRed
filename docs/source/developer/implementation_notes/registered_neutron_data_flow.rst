@@ -99,8 +99,8 @@ Register it under ``ReservedRunNumber.LIVE`` (``999999``).
   include the state in their keys.
 * Without a registration, ``LIVE`` is an error.
 * A registration is kept until it is explicitly removed.  The script removes its own registration at the end
-  of each update, in a ``finally``, so no registration outlives the update that made it: the next update
-  registers the workspace again, under ``LIVE`` or under the run number.  Removing a registration never
+  of each update, in a ``finally`` (unless the registration failed): the next update registers the
+  workspace again, under ``LIVE`` or under the run number.  Removing a registration never
   deletes the workspace.
 * As in SNAPRed's own live-data mode, nothing is written to disk: ``reduction/save`` saves nothing, and
   ``reduction/validate`` skips the write-permission check.

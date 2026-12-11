@@ -281,46 +281,6 @@ class TestGroceryService(unittest.TestCase):
         self.instance.getIPTS(self.runNumber, "CRACKLE")
         self.instance.dataService.getIPTS.assert_called_once_with(self.runNumber, "CRACKLE")
 
-    def test_key_neutron(self):
-        """ensure the key is a unique identifier for run number and lite mode"""
-        # This tests both <neutron data> and <instrument donor> key tuples.
-        runId1 = "555"
-        runId2 = "556"
-        lite = True
-        native = False
-        # two keys with different run numbers are different
-        assert self.instance._key(runId1, lite) != self.instance._key(runId2, lite)
-        # two keys with same run number but different resolution are different
-        assert self.instance._key(runId1, lite) != self.instance._key(runId1, native)
-        # two keys with different run number and resolution are different
-        assert self.instance._key(runId1, lite) != self.instance._key(runId2, native)
-        assert self.instance._key(runId1, native) != self.instance._key(runId2, lite)
-        # it is shaped like itself
-        assert self.instance._key(runId1, lite) == self.instance._key(runId1, lite)
-        assert self.instance._key(runId1, native) == self.instance._key(runId1, native)
-
-    def test_key_grouping(self):
-        """ensure the key is a unique identifier for run number and lite mode"""
-        runId1 = "2462"
-        grouping1 = "column"
-        runId2 = "2463"
-        grouping2 = "bank"
-
-        lite = True
-        native = False
-        # two keys with different groupings are different
-        assert self.instance._key(grouping1, runId1, lite) != self.instance._key(grouping2, runId1, lite)
-        # two keys with same grouping but different resolution are different
-        assert self.instance._key(grouping1, runId1, lite) != self.instance._key(grouping1, runId1, native)
-        # two keys with same grouping but different runNumber are different
-        assert self.instance._key(grouping1, runId1, lite) != self.instance._key(grouping1, runId2, native)
-        # two keys with different grouping  and resolution are different
-        assert self.instance._key(grouping1, runId1, lite) != self.instance._key(grouping2, runId1, native)
-        assert self.instance._key(grouping1, runId1, native) != self.instance._key(grouping2, runId1, lite)
-        # it is shaped like itself
-        assert self.instance._key(grouping1, runId1, lite) == self.instance._key(grouping1, runId1, lite)
-        assert self.instance._key(grouping1, runId1, native) == self.instance._key(grouping1, runId1, native)
-
     def test_nexus_filename(self):
         """Test the creation of the nexus filename"""
         for useLiteMode in (False, True):
@@ -367,22 +327,6 @@ class TestGroceryService(unittest.TestCase):
         plainName = self.instance._createNeutronWorkspaceName(self.runNumber, False)
         copyName = self.instance._createCopyNeutronWorkspaceName(self.runNumber, False, fakeCopies)
         assert self.check_workspace_name_has_extra_token(copyName, plainName, f"copy{fakeCopies}")
-
-    def test_grouping_workspacename(self):
-        """Test the creation of a grouping workspace name"""
-        uniqueGroupingScheme = "Fruitcake"
-        self.groupingItem.groupingScheme = uniqueGroupingScheme
-        res = self.instance._createGroupingWorkspaceName(uniqueGroupingScheme, self.runNumber, False)
-        assert uniqueGroupingScheme in res
-        assert "lite" not in res.lower()
-        res = self.instance._createGroupingWorkspaceName(uniqueGroupingScheme, self.runNumber, True)
-        assert uniqueGroupingScheme in res
-        assert "lite" in res.lower()
-
-    def test_litedatamap_workspacename(self):
-        """Test the creation of name for Lite data map"""
-        res = self.instance._createGroupingWorkspaceName("Lite", self.runNumber, False)
-        assert res == "lite_grouping_map"
 
     def test_diffcal_input_workspacename(self):
         # Test name generation for diffraction-calibration input workspace
@@ -494,22 +438,11 @@ class TestGroceryService(unittest.TestCase):
         self.instance.rebuildNeutronCache()
         assert self.instance.neutronData.cache.loadedRuns == {}
 
-    def test_rebuildGroupingCache(self):
-        """Test the correct behavior of the rebuildGroupingCache method"""
-        groupingScheme = "column"
-        runId = "555"
-        useLiteMode = True
-        wsname = "_test_ws_"
-        key = self.instance._key(groupingScheme, runId, useLiteMode)
-        self.instance.groupingCache.entries[key] = wsname
-        self.instance.rebuildGroupingCache()
-        assert self.instance.groupingCache.entries == {}
-
     def test_rebuildInstrumentCache(self):
         """Test the correct behavior of the rebuildInstrumentCache method"""
         stateId = self.stateId
         useLiteMode = True
-        key = self.instance._key(stateId, useLiteMode)
+        key = (stateId, useLiteMode)
         wsname = "_test_ws_"
         self.instance.instrumentDonors.loadedInstruments[key] = wsname
         self.instance.rebuildInstrumentCache()
@@ -517,17 +450,14 @@ class TestGroceryService(unittest.TestCase):
 
     def test_rebuildCache(self):
         """Test the correct behavior of the rebuildCache method"""
-        groupingScheme = "column"
         runId = "555"
         useLiteMode = True
         wsname = "_test_ws_"
         key = (runId, useLiteMode)
         self.instance.neutronData.cache.loadedRuns[key] = 1
-        self.instance.groupingCache.entries[self.instance._key(groupingScheme, runId, useLiteMode)] = wsname
         self.instance.instrumentDonors.loadedInstruments[key] = wsname
         self.instance.rebuildCache()
         assert self.instance.neutronData.cache.loadedRuns == {}
-        assert self.instance.groupingCache.entries == {}
         assert self.instance.instrumentDonors.loadedInstruments == {}
 
     def test_clearLiveDataCache(self):
@@ -1201,13 +1131,12 @@ class TestGroceryService(unittest.TestCase):
     def test_getCachedWorkspaces(self):
         rawWsName = self.instance._createRawNeutronWorkspaceName("556854", False)
         self.instance.neutronData.cache.loadedRuns = {("556854", False): 0}
-        self.instance.groupingCache.entries = {("column", "556854", True): "d"}
+        # The groupings are covered by the behavior tests (`test_GroceryService_reductionDataBehavior.py`).
         self.instance.instrumentDonors.loadedInstruments = {("556854", False): rawWsName, ("556855", True): "hello"}
-        assert set(self.instance.getCachedWorkspaces()) == set([rawWsName, "d", "hello"])
+        assert set(self.instance.getCachedWorkspaces()) == set([rawWsName, "hello"])
 
     def test_getCachedWorkspaces_empty(self):
         self.instance.neutronData.cache.loadedRuns = {}
-        self.instance.groupingCache.entries = {}
         self.instance.instrumentDonors.loadedInstruments = {}
 
         assert self.instance.getCachedWorkspaces() == []
@@ -1306,7 +1235,6 @@ class TestGroceryService(unittest.TestCase):
     def test_clearADS(self):
         rawWsName = self.instance._createRawNeutronWorkspaceName(0, "a")
         self.instance.neutronData.cache.loadedRuns = {(0, "a"): rawWsName}
-        self.instance.groupingCache.entries = {(1, "c"): "d"}
 
         with mock.patch.object(self.instance, "rebuildCache") as mockRebuildCache:
             self.create_dumb_workspace(rawWsName)  # in the cache
