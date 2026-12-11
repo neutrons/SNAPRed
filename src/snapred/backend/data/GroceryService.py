@@ -1,7 +1,7 @@
 # ruff: noqa: F811
 from collections.abc import Iterable
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional
 
 import numpy as np
 from mantid.dataobjects import MaskWorkspace
@@ -25,7 +25,7 @@ from snapred.backend.data.source.DataCache import (
     UncachedDataCache,
 )
 from snapred.backend.data.source.DataProducts import DataProducts
-from snapred.backend.data.source.GroupingSources import GroupingDataCache, GroupingFileSource, groupingWorkspaceName
+from snapred.backend.data.source.GroupingSources import GroupingDataCache, GroupingFileSource
 from snapred.backend.data.source.InstrumentDonors import InstrumentDonors
 from snapred.backend.data.source.MonitorSource import MonitorSource
 from snapred.backend.data.source.NeutronDataCache import NeutronDataCache
@@ -50,6 +50,7 @@ from snapred.meta.mantid.WorkspaceNameGenerator import (
     WorkspaceName,
 )
 from snapred.meta.mantid.WorkspaceNameGenerator import (
+from snapred.meta.InternalConstants import ReservedGroupingScheme
     WorkspaceNameGenerator as wng,
 )
 
@@ -152,14 +153,6 @@ class GroceryService:
             val = clazz()
         return val
 
-    def _key(self, *tokens: Tuple[Any, ...]) -> Tuple[Any, ...]:
-        """
-        Creates keys used for accessing workspaces from the various cache maps
-        """
-        # Each token needs to be separately hashable, but beyond that,
-        #   enforcing key consistency over distinct cache maps seemed to be overkill.
-        return tokens
-
     def rebuildCache(self):
         """
         Recreate all caches to match what is in the ADS
@@ -251,9 +244,6 @@ class GroceryService:
             .auxiliary(wng.Auxiliary.cachedCopy(numCopies))
             .build()
         )
-
-    def _createGroupingWorkspaceName(self, groupingScheme: str, runNumber: str, useLiteMode: bool) -> WorkspaceName:
-        return groupingWorkspaceName(groupingScheme, runNumber, useLiteMode)
 
     def _createDiffCalInputWorkspaceName(self, runNumber: str) -> WorkspaceName:
         return wng.diffCalInput().runNumber(runNumber).build()

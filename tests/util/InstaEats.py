@@ -173,7 +173,7 @@ class InstaEats(GroceryService):
 
         self.neutronData.cache.updateFromADS(runNumber, useLiteMode)
 
-        key = self._key(runNumber, useLiteMode)
+        key = (runNumber, useLiteMode)
         rawWorkspaceName: WorkspaceName = self._createRawNeutronWorkspaceName(runNumber, useLiteMode)
         nativeRawWorkspaceName: WorkspaceName = self._createRawNeutronWorkspaceName(runNumber, False)
 
@@ -185,7 +185,7 @@ class InstaEats(GroceryService):
         if not success and not liveDataMode:
             liteModeFilePath: Path = self._createNeutronFilename(runNumber, True)
             nativeModeFilePath: Path = self._createNeutronFilename(runNumber, False)
-            cachedNativeMode = self.neutronData.cache.loadedRuns.get(self._key(runNumber, False)) is not None
+            cachedNativeMode = self.neutronData.cache.loadedRuns.get((runNumber, False)) is not None
 
             match (useLiteMode, cachedNativeMode, liteModeFilePath.exists(), nativeModeFilePath.exists()):
                 # THERE ARE MANY SPECIAL CASES HERE, but basically the end result of a cached fetch will be
@@ -208,10 +208,10 @@ class InstaEats(GroceryService):
 
                 case (True, _, _, True):
                     # lite mode and native exists on disk
-                    goingNative = self._key(runNumber, False)
+                    goingNative = (runNumber, False)
                     data = self.grocer.executeRecipe(str(nativeModeFilePath), nativeRawWorkspaceName, loader="")
-                    self.neutronData.cache.loadedRuns[self._key(*goingNative)] = 0
-                    self.neutronData.cache.uncacheableKeys.append(self._key(*goingNative))
+                    self.neutronData.cache.loadedRuns[goingNative] = 0
+                    self.neutronData.cache.uncacheableKeys.append(goingNative)
                     convertToLiteMode = True
                     success = True
 
@@ -262,8 +262,8 @@ class InstaEats(GroceryService):
                         raise RuntimeError(
                             f"Neutron data for run '{runNumber}' is not present on disk, nor is it the live-data run"
                         )
-                    self.neutronData.cache.loadedRuns[self._key(runNumber, False)] = 0
-                    self.neutronData.cache.uncacheableKeys.append(self._key(runNumber, False))
+                    self.neutronData.cache.loadedRuns[(runNumber, False)] = 0
+                    self.neutronData.cache.uncacheableKeys.append((runNumber, False))
                     success = True
             else:
                 raise RuntimeError(

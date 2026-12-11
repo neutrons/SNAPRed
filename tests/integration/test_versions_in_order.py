@@ -49,6 +49,7 @@ from snapred.backend.dao.SNAPResponse import ResponseCode
 from snapred.backend.dao.state.DetectorState import DetectorState
 from snapred.backend.data.GroceryService import GroceryService
 from snapred.backend.data.LocalDataService import LocalDataService
+from snapred.backend.data.source.GroupingSources import groupingWorkspaceName
 from snapred.backend.service.CalibrationService import CalibrationService
 from snapred.backend.service.SousChef import SousChef
 from snapred.meta.Config import Resource
@@ -180,7 +181,7 @@ class ImitationGroceryService(GroceryService):
         return {"result": True, "loader": "LoadNexus", "workspace": name}
 
     def fetchGroupingDefinition(self, item: Any) -> Dict[str, Any]:
-        workspaceName = self._createGroupingWorkspaceName(item.groupingScheme, item.runNumber, item.useLiteMode)
+        workspaceName = groupingWorkspaceName(item.groupingScheme, item.runNumber, item.useLiteMode)
         CloneWorkspace(InputWorkspace=self.groupingWS, OutputWorkspace=workspaceName)
         return {
             "result": True,

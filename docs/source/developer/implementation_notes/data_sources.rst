@@ -306,10 +306,13 @@ three have named sources, resolved by the generic ``DataResolver``.
 =====================  ===========================  ==========  ===========================================
 product                sources                      resolution  cache
 =====================  ===========================  ==========  ===========================================
-grouping               ``groupingFile``             both        by grouping scheme and state
+grouping               ``groupingFile``             both        by grouping scheme, state and resolution
                                                                 (``GroupingDataCache``)
-reduction pixel mask   ``reductionOutput``          both        resident in the ADS, by name
-monitor                ``nexusFile``                native      resident in the ADS, by name
+reduction pixel mask   ``reductionOutput``          both        resident in the ADS, by name; not one of
+                                                                the cached workspaces
+                                                                (``ResidentOnlyDataCache``)
+monitor                ``nexusFile``                native      none: loaded at each fetch
+                                                                (``UncachedDataCache``)
 =====================  ===========================  ==========  ===========================================
 
 .. code-block:: yaml
@@ -325,40 +328,47 @@ monitor                ``nexusFile``                native      resident in the 
       monitor:
         native: [nexusFile]
 
-* **Cache lookup by item:** a grouping workspace is reused for every run of the same state, under the
+* **The cache decides the name:** a grouping workspace is reused for every run of the same state, under the
   name that it was first loaded with, which names the run it was loaded for.  So the cache cannot be
-  checked by the name that the source gives: the cache decides the name.  The cache interface becomes
-  ``lookup(item, proposedName) -> (name, cached)`` and ``record(item, name)``.  ``DataResolver`` passes
-  the name that the source gives, and uses the name that the cache returns, whether to reuse or to load.
+  checked by the name that the source gives.  The cache interface is
+  ``lookup(item, location) -> (name, cached)``, ``beforeLoad(item, location)`` and
+  ``record(item, location, name)``: ``DataResolver`` passes the location that the source found, and loads
+  under the name that the cache returns, if the data is not cached.
 
-  * ``ResidentDataCache`` and ``SingleEntryDataCache`` ignore the item: they return ``proposedName``, and
-    whether it is resident.  The calibration and normalization fetches are unchanged.
-  * ``GroupingDataCache`` is keyed by grouping scheme, state and resolution.  It chooses the name
-    recorded for the key, or else ``proposedName``.  Then it makes the entry agree with the ADS, as
-    ``_updateGroupingCacheFromADS`` does now: if that workspace is resident and has no entry, it is
-    recorded, and if it has an entry but is no longer resident, the entry is dropped.  It returns the
-    chosen name, and whether the key now has an entry.
-
-  ``_loadedGroupings``, ``_updateGroupingCacheFromADS`` and ``rebuildGroupingCache`` move into
-  ``GroupingDataCache``; ``GroceryService.rebuildGroupingCache`` and ``getCachedWorkspaces`` delegate to
-  it.  Nothing outside ``GroceryService`` uses the grouping cache, except the tests and their
-  ``InstaEats`` stand-in, which are updated.
-* **A grouping that is no longer resident is reloaded under the name that was cached for the state**, as
-  now: the name is chosen before the entry is checked against the ADS.
-* **Which file:** ``groupingFile`` loads the file that the state's grouping map names for the scheme, or
-  ``instrument.lite.map.file`` for the ``Lite`` scheme, as now.  That choice stays in ``LocalDataService``
-  and ``Config``, below the source layer, as for the calibration files.
-* **Instrument donor:** the grouping and pixel-mask sources use ``InstrumentDonors``, unless the item sets
-  ``instrumentPropertySource``, as now.
+  * ``ResidentDataCache``, ``ResidentOnlyDataCache`` and ``SingleEntryDataCache`` use only
+    ``location.workspace``, and whether it is resident.
+  * ``GroupingDataCache`` is keyed by grouping scheme, state and resolution.  The state is read once per
+    fetch, by ``GroupingFileSource.locate``, and carried by its ``GroupingLocation``: the state of live data
+    can change from one read to the next, so the cache never reads it again.
+* **Only a grouping that was loaded for the key is reused.**  A grouping's name does not include its state,
+  so a resident workspace of that name may have been loaded for another state: for example, for live data,
+  before the detector moved.  So ``GroupingDataCache`` does not adopt a resident workspace that it did not
+  record for the key: it deletes it, and the grouping is loaded under that name (a loader does not replace a
+  resident workspace).  Recording that load drops any entry of another key that named the workspace.
+* **A grouping that is no longer resident is reloaded under the name that was cached for the state.**
+* **Which file:** ``LocalDataService.groupingDefinitionPath`` returns the file that the run's grouping map
+  names for the scheme, or ``instrument.lite.map.file`` for the ``Lite`` scheme
+  (``ReservedGroupingScheme.LITE``), and raises an error for a scheme that the map does not have.
+  ``LocalDataService.reductionPixelMaskPath`` returns the pixel mask of a reduction's output.  The sources
+  look up these files only to load: cached or resident data is reused without them.  They do so before an
+  instrument donor is fetched, so that an unknown scheme, or a missing output directory, fails first.
+* **Instrument donor:** the grouping, pixel-mask and calibration sources use
+  ``InstrumentDonors.instrumentFor(item)``: the item's own instrument, if it sets
+  ``instrumentPropertySource``, otherwise a donor in the instrument state of the run.
 * **One output per source:** the pixel-mask source runs ``LoadCalibrationWorkspaces`` with only the mask
-  requested, as now.
-* **Monitor is native only:** a monitor has no lite-mode form.  ``fetchMonitorWorkspace`` resolves a
-  copy of the item with ``useLiteMode`` set to ``False``, using the native resolver, and there is no lite
-  registry.  A monitor that is in the ADS is reused, as now: until now that was only because
-  ``FetchGroceriesAlgorithm`` skips the load of an existing workspace.  It is not one of the service's
-  cached workspaces, as now.
-* **Missing IPTS directory:** the monitor source is always available, and its ``load`` raises the
-  existing ``Cannot find IPTS directory`` error: ``ReductionService`` matches that message.
+  requested.
+* **The pixel mask is not a cached workspace:** a resident mask is reused, but ``clearADS`` deletes it,
+  unlike a calibration table.  A live reduction leaves one mask per update.
+* **The monitor is native only, and loaded at each fetch:** a monitor has no lite-mode form.
+  ``fetchMonitorWorkspace`` resolves a copy of the item with ``useLiteMode`` set to ``False``, using the
+  native resolver, and there is no lite registry.  The reduction crops and filters the monitor in place, so a
+  monitor left in the ADS (for example, by a reduction that failed) is never reused.
+* **Missing IPTS directory:** the monitor source is always available.  Its ``locate`` raises the
+  ``Cannot find IPTS directory`` error, with the same message as ``LocalDataService``'s, at each fetch:
+  that error propagates to the caller.
+* **A load that does not succeed raises:** a load is only attempted for data that is expected to exist, so
+  ``FetchGroceriesRecipe`` raises ``AlgorithmException`` if the algorithm does not succeed, and no caller
+  checks the ``result`` that it returns.
 * **Provenance:** the grouping, the pixel mask and the monitor have logs, so all three are tagged with
   ``dataSource``.  ``nexusFile`` is the same kind as for neutron data: a kind records where data came
   from, not which product it is.
@@ -389,9 +399,9 @@ through the registration endpoints.  No parameters are added to existing classes
   before a run has been set up) is registered under ``ReservedRunNumber.LIVE`` (``999999``).  Any data
   can be registered under it.  It is numeric and later than any real run, so the run-number rules
   (validation, ``Indexer`` applicability) need no special case: the latest calibration and normalization
-  for the state apply, where the state is generated from the data's PV logs.  When a run starts, the
-  registering process registers the workspace under the run number too.  Its ``LIVE`` registration is kept
-  until the registering process removes it.
+  for the state apply, where the state is generated from the data's PV logs.  Each update registers the
+  workspace once, under its run number, or under ``LIVE`` if it has none, and removes that registration
+  at the end of the update.
 * **Validate the registration on each lookup:** if the workspace no longer exists (for example,
   ``livereduce``'s memory watchdog has restarted the daemon and cleared the ADS), raise an error that asks
   for the data to be registered again, or for the registration to be removed.  The registration is kept.
