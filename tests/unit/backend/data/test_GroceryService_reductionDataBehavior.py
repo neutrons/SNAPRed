@@ -378,14 +378,11 @@ class TestMonitor:
         assert dataSource(workspace) == "nexusFile"
         assert list(mtd[workspace].readY(0)) == list(range(10))
 
-    def test_reused_while_resident(self, harness):
-        # A monitor that is in the ADS is reused; once it is deleted, it is loaded again.
+    def test_loaded_at_each_fetch(self, harness):
+        # The reduction changes a monitor in place: it is never reused.
         harness.addNeutronFile(counts=np.arange(10))
         harness.service.fetchMonitorWorkspace(harness.monitor())
         harness.addNeutronFile(counts=np.arange(10) * 2)
-        workspace = harness.service.fetchMonitorWorkspace(harness.monitor())
-        assert list(mtd[workspace].readY(0)) == list(range(10))
-        DeleteWorkspace(workspace)
         workspace = harness.service.fetchMonitorWorkspace(harness.monitor())
         assert list(mtd[workspace].readY(0)) == list(range(0, 20, 2))
 
@@ -395,7 +392,14 @@ class TestMonitor:
         assert monitorName() not in harness.service.getCachedWorkspaces()
 
     def test_no_ipts_directory(self, harness):
-        # `ReductionService` matches this message.
         with pytest.raises(RuntimeError, match=r"Cannot find IPTS directory for run '57482'"):
             harness.service.fetchMonitorWorkspace(harness.monitor())
         assert not mtd.doesExist(monitorName())
+
+    def test_no_ipts_directory_with_a_resident_monitor(self, harness):
+        # A monitor left in the ADS (by an earlier update, say) does not hide the missing IPTS directory.
+        harness.addNeutronFile()
+        harness.service.fetchMonitorWorkspace(harness.monitor())
+        harness.neutronFiles.clear()
+        with pytest.raises(RuntimeError, match=r"Cannot find IPTS directory for run '57482'"):
+            harness.service.fetchMonitorWorkspace(harness.monitor())
