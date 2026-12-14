@@ -56,6 +56,7 @@ from snapred.backend.dao.state.CalibrantSample.Geometry import Geometry
 from snapred.backend.dao.state.CalibrantSample.Material import Material
 from snapred.backend.dao.state.FocusGroup import FocusGroup
 from snapred.backend.dao.StateConfig import StateConfig
+from snapred.backend.data.GroceryService import GroceryService
 from snapred.backend.data.LocalDataService import LocalDataService
 from snapred.backend.error.ContinueWarning import ContinueWarning
 from snapred.backend.recipe.algorithm.MantidSnapper import MantidSnapper
@@ -246,10 +247,11 @@ class TestCalibrationServiceMethods(unittest.TestCase):
         createCompatibleMask(self.sampleMaskWS, self.sampleWS)
         self.localDataService = LocalDataService()
         self.instance = CalibrationService()
-        # it is necessary to coordinate these to all point to the same data service for redirect to work
+        # it is necessary to coordinate these to all point to the same data service for redirect to work:
+        #   the grocery service is built with it, so that its data sources use it too.
         self.instance.dataExportService.dataService = self.localDataService
         self.instance.dataFactoryService.lookupService = self.localDataService
-        self.instance.groceryService.dataService = self.localDataService
+        self.instance.groceryService = GroceryService(dataService=self.localDataService)
         self.instance.groceryService.mantidSnapper = MantidSnapper(None, __name__)
         self.outputNameFormat = "{}_calibration_reduction_result"
         # Mock the _calculatePixelGroupingParameters method to return a predefined value

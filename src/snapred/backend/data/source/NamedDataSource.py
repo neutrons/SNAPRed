@@ -37,16 +37,15 @@ class NamedDataSource(DataSource):
     def loadFrom(self, item: GroceryListItem, location: DataLocation) -> SourcedData:
         """Bring the data at a location (from `locate`) into the ADS, as `location.workspace`."""
 
-    def outputName(self, item: GroceryListItem) -> Optional[WorkspaceName]:
-        """The name of the workspace for the item, or `None` if this source has no such data for it."""
-        location = self.locate(item)
-        return location.workspace if location is not None else None
+    def load(self, item: GroceryListItem, outputWorkspace: WorkspaceName) -> SourcedData:  # noqa: ARG002
+        """
+        Not used: a named source is loaded through `locate` and `loadFrom`.
 
-    def load(self, item: GroceryListItem, outputWorkspace: WorkspaceName) -> SourcedData:
-        location = self.locate(item)
-        if location is None or location.workspace != outputWorkspace:
-            raise RuntimeError(
-                f"implementation error: the '{self.kind}' source names its own workspace for run "
-                f"'{item.runNumber}': it cannot load '{outputWorkspace}'"
-            )
-        return self.loadFrom(item, location)
+        This exists only to satisfy `DataSource`, whose `load` is given the name of the workspace to load.
+        A named source decides that name itself: the resolver asks it to `locate` the data, and then to load
+        from that location, so that the lookup is made once per fetch.
+        """
+        raise RuntimeError(
+            f"implementation error: the '{self.kind}' source names its own workspace: "
+            "it is loaded through 'locate' and 'loadFrom', not through 'load'"
+        )

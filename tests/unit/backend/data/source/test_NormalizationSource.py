@@ -51,16 +51,16 @@ def test_kind():
 
 
 @pytest.mark.parametrize("hidden", [False, True])
-def test_outputName(hidden):
+def test_locate(hidden):
     src, dataService, _ = source()
-    assert src.outputName(item(hidden)) == name(hidden)
+    assert src.locate(item(hidden)).workspace == name(hidden)
     dataService.readNormalizationRecord.assert_called_with(RUN, True, "s", VERSION)
 
 
 def test_no_record():
     src, _, _ = source(rec=None)
     with pytest.raises(RuntimeError, match=r"Could not find normalization record for run 12345 and version 5"):
-        src.outputName(item())
+        src.locate(item())
 
 
 def test_no_version():
@@ -69,15 +69,15 @@ def test_no_version():
     with pytest.raises(
         RuntimeError, match=r"A normalization version is required, to fetch the normalization for run 12345"
     ):
-        src.outputName(noVersion)
+        src.locate(noVersion)
     dataService.readNormalizationRecord.assert_not_called()
 
 
 @pytest.mark.parametrize("hidden", [False, True])
-def test_load(hidden):
+def test_loadFrom(hidden):
     # The file is named for the workspace, as it is when it is not hidden.
     src, _, grocer = source()
-    data = src.load(item(hidden), name(hidden))
+    data = src.loadFrom(item(hidden), src.locate(item(hidden)))
     src.dataService.normalizationDataPath.assert_called_with(True, "s", VERSION)
     expected = Path("/norm/v_0005") / (name(False) + Config["calibration.normalization.output.ws.extension"])
     grocer.executeRecipe.assert_called_once_with(
@@ -97,7 +97,9 @@ def test_the_record_is_read_once_per_load():
     assert grocer.executeRecipe.call_args.kwargs["filename"] == str(location.filePath)
 
 
-def test_load_of_another_workspace_is_rejected():
-    src, _, _ = source()
-    with pytest.raises(RuntimeError, match=r"names its own workspace for run '12345': it cannot load 'other'"):
-        src.load(item(), "other")
+def test_load_is_not_used():
+    # A named source is loaded through `locate` and `loadFrom`.
+    src, _, grocer = source()
+    with pytest.raises(RuntimeError, match=r"is loaded through 'locate' and 'loadFrom', not through 'load'"):
+        src.load(item(), name(False))
+    grocer.executeRecipe.assert_not_called()

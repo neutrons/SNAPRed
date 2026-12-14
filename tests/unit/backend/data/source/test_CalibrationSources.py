@@ -84,19 +84,19 @@ def test_only_calibration_products():
 
 
 @pytest.mark.parametrize(("product", "name"), [(Product.DIFFCAL_TABLE, TABLE), (Product.DIFFCAL_MASK, MASK)])
-def test_record_outputName(product, name):
+def test_record_locate(product, name):
     source, dataService, _ = recordSource(product, record())
     assert source.kind == DataSourceKind.CALIBRATION_VERSION
     assert source.product == product
     assert source.available(item())
     assert not source.exclusiveFor(item())
-    assert source.outputName(item()) == name
+    assert source.locate(item()).workspace == name
     dataService.readCalibrationRecord.assert_called_with(RUN, False, "s", VERSION)
 
 
 def test_record_without_a_mask():
     source, _, _ = recordSource(Product.DIFFCAL_MASK, record(withMask=False))
-    assert source.outputName(item()) is None
+    assert source.locate(item()) is None
 
 
 def test_record_with_plain_string_keys():
@@ -107,20 +107,20 @@ def test_record_with_plain_string_keys():
     )
     source, _, _ = recordSource(Product.DIFFCAL_MASK, rec)
     assert source.locate(item()).table == TABLE
-    assert source.outputName(item()) == MASK
+    assert source.locate(item()).workspace == MASK
 
 
 def test_record_not_found():
     source, _, _ = recordSource(Product.DIFFCAL_TABLE, None)
     with pytest.raises(RuntimeError, match=r"Could not find calibration record for run 12345 and version 7"):
-        source.outputName(item())
+        source.locate(item())
 
 
 def test_record_without_a_table():
     rec = SimpleNamespace(runNumber=DIFFCAL_RUN, version=VERSION, workspaces={WorkspaceType.DIFFCAL_MASK: [MASK]})
     source, _, _ = recordSource(Product.DIFFCAL_MASK, rec)
     with pytest.raises(RuntimeError, match=r"Could not find any table workspaces in calibration record"):
-        source.outputName(item())
+        source.locate(item())
 
 
 def test_record_latest_version():
@@ -208,7 +208,7 @@ def test_record_load_uses_the_item_instrument():
     source, _, grocer = recordSource(Product.DIFFCAL_MASK, record())
     theItem = item(instrumentPropertySource="InstrumentName", instrumentSource="SNAP")
     with mock.patch("snapred.backend.data.source.CalibrationSources.validateCalibrationTable"):
-        source.load(theItem, MASK)
+        source.loadFrom(theItem, source.locate(theItem))
     kwargs = grocer.executeRecipe.call_args.kwargs
     assert (kwargs["instrumentPropertySource"], kwargs["instrumentSource"]) == ("InstrumentName", "SNAP")
     source.instrumentDonors.fetch.assert_not_called()
@@ -235,9 +235,10 @@ def test_file_source(product, name):
     withFile = item(diffCalFilePath=Path("/some/where/my_cal.h5"))
     assert source.available(withFile)
     assert source.exclusiveFor(withFile)
-    assert source.outputName(withFile) == name
+    assert source.locate(withFile).workspace == name
+    liteItem = withFile.model_copy(update={"useLiteMode": True})
     with mock.patch("snapred.backend.data.source.CalibrationSources.validateCalibrationTable"):
-        data = source.load(withFile.model_copy(update={"useLiteMode": True}), name)
+        data = source.loadFrom(liteItem, source.locate(liteItem))
     assert grocer.executeRecipe.call_args.kwargs["filename"] == str(Path("/some/where/my_cal.h5").resolve())
     # The table and the mask are read together.
     assert json.loads(grocer.executeRecipe.call_args.kwargs["loaderArgs"]) == {

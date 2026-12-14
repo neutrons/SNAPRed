@@ -25,7 +25,6 @@ from util.WhateversInTheFridge import WhateversInTheFridge
 
 ## SNAPRed imports
 from snapred.backend.dao.ingredients import GroceryListItem
-from snapred.backend.dao.state import DetectorState
 from snapred.backend.data.GroceryService import GroceryService
 from snapred.backend.error.LiveDataState import LiveDataState
 from snapred.meta.Config import Config, Resource
@@ -80,24 +79,6 @@ class InstaEats(GroceryService):
     def _fetchInstrumentDonor(self, runNumber: str, useLiteMode: bool) -> WorkspaceName:
         LoadEmptyInstrument(Filename=self.testInstrumentFile, OutputWorkspace=self.instrumentDonorWorkspace)
         return self.instrumentDonorWorkspace
-
-    def updateInstrumentParameters(self, wsName: WorkspaceName, detectorState: DetectorState):
-        """
-        This needs to be updated to take into account test instrument geometry.
-        """
-        logsAdded = 0
-        for paramName in ("arc", "lin"):
-            for index in range(2):
-                self.mantidSnapper.AddSampleLog(
-                    f"Updating parameter {paramName}{str(index + 1)}",
-                    Workspace=wsName,
-                    LogName=f"det_{paramName}{str(index + 1)}",
-                    LogText=str(getattr(detectorState, paramName)[index]),
-                    LogType="Number Series",
-                    UpdateInstrumentParameters=(logsAdded >= 3),
-                )
-                logsAdded += 1
-        self.mantidSnapper.executeQueue()
 
     def fetchWorkspace(self, filePath: str, name: WorkspaceName, loader: str = "") -> Dict[str, Any]:
         data = None

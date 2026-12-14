@@ -505,8 +505,9 @@ class GroceryService:
         on how the panels are oriented (the instrument state).
         For mantid algorithms to correctly use the instrument state, the parameters
         specifying the positions of the panels must be updated within the workspace's logs.
-        -- this public method allows override during algorithm testing
-        separately from the recipe system (i.e. not using `GroceryService` loading).
+        -- this public method updates a workspace that was not loaded through `GroceryService`,
+        for example, during algorithm testing.  The instrument donors are updated by `InstrumentDonors`
+        itself: overriding this method does not change them.
 
         :param wsName: the workspace with the instrument to be updated
         :type wsName: WorkspaceName
