@@ -173,6 +173,13 @@ class TestFetchGroceriesRecipe(unittest.TestCase):
         assert res["workspace"] == self.fetchedWSname
         assert "runStatus" in res
 
+    @mock.patch("snapred.backend.recipe.FetchGroceriesRecipe.FetchGroceriesAlgorithm")
+    def test_fetch_that_does_not_succeed_raises(self, mockAlgo):
+        # A load is only attempted for data that exists: one that does not succeed is an error.
+        mockAlgo.return_value.execute.return_value = False
+        with pytest.raises(AlgorithmException, match=rf"the load of '{self.fetchedWSname}' did not succeed"):
+            self.rx.executeRecipe(self.filePath, self.fetchedWSname, "LoadEventNexus")
+
     def test_fetch_failed(self):
         # this is some file that it can't load
         mockFilename = Resource.getPath("inputs/crystalInfo/blank_file.cif")

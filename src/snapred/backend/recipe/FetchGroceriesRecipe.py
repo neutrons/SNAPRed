@@ -35,7 +35,7 @@ class FetchGroceriesRecipe:
         - instrumentSource -- (optional) the source of the instrument for grouping and mask workspaces
         - loaderArgs -- any required keyword arguments for the loader
         outputs a dictionary with keys
-        - "result": true if everything ran correctly
+        - "result": true: a load that does not succeed raises `AlgorithmException`
         - "loader": the loader that was used by the algorithm, use it next time (is blank if loading skipped)
         - "workspace": the name of the workspace created in the ADS
         """
@@ -74,6 +74,9 @@ class FetchGroceriesRecipe:
             )
             logger.error(f"Algorithm {name} failed for the following arguments: \n {kwargs}")
             raise AlgorithmException(name, str(e)) from e
+        if not data["result"]:
+            # A load is only attempted for data that exists: one that does not succeed is an error.
+            raise AlgorithmException("FetchGroceriesAlgorithm", f"the load of '{workspace}' did not succeed")
 
         if liveDataMode:
             logger.debug(f"Finished fetching {workspace} from live-data listener")

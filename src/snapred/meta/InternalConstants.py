@@ -20,6 +20,12 @@ class ReservedRunNumber(StrEnum):
         return (cls.NATIVE.value, cls.LITE.value)
 
 
+class ReservedGroupingScheme(StrEnum):
+    # The lite-data map: it groups native pixels into lite-mode pixels.  Its definition is
+    #   `instrument.lite.map.file`, not in any grouping map, and it applies only to native data.
+    LITE: str = "Lite"
+
+
 class ReservedStateId(StrEnum):
     NATIVE: str = ObjectSHA(hex="0000000000000000").hex
     LITE: str = ObjectSHA(hex="0000000000000001").hex
