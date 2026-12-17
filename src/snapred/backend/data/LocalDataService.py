@@ -312,7 +312,7 @@ class LocalDataService:
                 OSError(f"The PVFile for run '{runId}' at '{filePath}' cannot be read: {e}")
             ) from e
 
-    def generateStateId(self, runId: str) -> Tuple[str | None, DetectorState | None]:
+    def generateStateId(self, runId: str) -> Tuple[str, DetectorState | None]:
         if runId == ReservedRunNumber.LIVE:
             # The state of live data without a run number can change from one acquisition to the next.
             return self._stateIdOf(runId)
@@ -320,11 +320,11 @@ class LocalDataService:
 
     # NOTE `lru_cache` decorator needs to be on the outside
     @lru_cache
-    def _cachedStateIdOf(self, runId: str) -> Tuple[str | None, DetectorState | None]:
+    def _cachedStateIdOf(self, runId: str) -> Tuple[str, DetectorState | None]:
         return self._stateIdOf(runId)
 
     @ExceptionHandler(StateValidationException, rewrap=STATE_EXCEPTIONS)
-    def _stateIdOf(self, runId: str) -> Tuple[str | None, DetectorState | None]:
+    def _stateIdOf(self, runId: str) -> Tuple[str, DetectorState | None]:
         detectorState = None
         if runId in ReservedRunNumber.unmodifiedInstrument():
             SHA = ObjectSHA(hex=ReservedStateId.forRun(runId))

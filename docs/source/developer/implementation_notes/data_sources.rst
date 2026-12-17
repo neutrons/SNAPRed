@@ -337,9 +337,17 @@ monitor                ``nexusFile``                native      none: loaded at 
 
   * ``ResidentDataCache``, ``ResidentOnlyDataCache`` and ``SingleEntryDataCache`` use only
     ``location.workspace``, and whether it is resident.
-  * ``GroupingDataCache`` is keyed by grouping scheme, state and resolution.  The state is read once per
-    fetch, by ``GroupingFileSource.locate``, and carried by its ``GroupingLocation``: the state of live data
-    can change from one read to the next, so the cache never reads it again.
+  * ``GroupingDataCache`` is keyed by grouping scheme, state and resolution.  It takes the state from the
+    ``GroupingLocation`` that ``GroupingFileSource.locate`` returns, and does not read the state itself.  A
+    grouping is reused only for the state it was loaded for: the state of ``LIVE`` can change from one update
+    to the next.
+    ``DataResolver`` passes that one location to ``lookup``, ``beforeLoad`` and ``record``, so a grouping is
+    looked up and recorded under the same key.
+
+    The state is still read again during a load, by ``LocalDataService.groupingDefinitionPath`` and by the
+    instrument donor.  Those reads agree with the one in ``locate``: for a run, the state is cached, and for
+    registered neutron data, such as ``LIVE``, it is read from the logs of the registered workspace, which
+    do not change during an update.
 * **Only a grouping that was loaded for the key is reused.**  A grouping's name does not include its state,
   so a resident workspace of that name may have been loaded for another state: for example, for live data,
   before the detector moved.  So ``GroupingDataCache`` does not adopt a resident workspace that it did not

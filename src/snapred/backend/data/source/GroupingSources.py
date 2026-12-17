@@ -33,8 +33,10 @@ def groupingWorkspaceName(groupingScheme: str, runNumber: str, useLiteMode: bool
 @dataclass(frozen=True)
 class GroupingLocation(DataLocation):
     """
-    A grouping, and the state of the run that it is for.  The state is read once per fetch, here: the state of
-    live data can change from one read to the next.
+    A grouping, and the state of the run that it is for.  `GroupingDataCache` keys on this state, so that a
+    grouping is reused only for the state it was loaded for: `LIVE`'s state can change between updates.  The
+    cache's lookup and record both use this one read of the state.  (Other reads during a load agree with it:
+    the state is cached, or read from a registered workspace, which does not change during an update.)
     """
 
     stateId: str
