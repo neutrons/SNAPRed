@@ -141,7 +141,7 @@ class TestDataFactoryService(unittest.TestCase):
     def test_getCalibrationDataPath(self):
         for useLiteMode in [True, False]:
             actual = self.instance.getCalibrationDataPath(useLiteMode, self.version)
-            assert actual == self.expected("Calibration", self.version)  # NOTE mock indexer called only with version
+            assert actual == self.expected(useLiteMode, None, self.version)
 
     def test_checkCalibrationStateExists(self):
         actual = self.instance.checkCalibrationStateExists("123")
@@ -189,7 +189,7 @@ class TestDataFactoryService(unittest.TestCase):
     def test_getNormalizationDataPath(self):
         for useLiteMode in [True, False]:
             actual = self.instance.getNormalizationDataPath(useLiteMode, self.version, "stateId")
-            assert actual == self.expected("Normalization", self.version)  # NOTE mock indexer called only with version
+            assert actual == self.expected(useLiteMode, "stateId", self.version)
 
     def test_createNormalizationIndexEntry(self):
         request = mock.Mock()

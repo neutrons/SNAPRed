@@ -34,8 +34,8 @@ class Harness:
         self.mutableRun = {}
         self.ws.mutableRun.return_value = self.mutableRun
 
-        self.workspaces = mock.Mock()
-        self.workspaces.getWorkspaceForName.return_value = self.ws
+        self.workspaceOps = mock.Mock()
+        self.workspaceOps.getWorkspaceForName.return_value = self.ws
 
         result = {"result": True, "loader": LiveListenerSource.LOADER, "workspace": "out"}
         if runStatus is not None:
@@ -43,7 +43,7 @@ class Harness:
         self.grocer = mock.Mock()
         self.grocer.executeRecipe.return_value = result
 
-        self.source = LiveListenerSource(self.dataService, self.grocer, self.workspaces)
+        self.source = LiveListenerSource(self.dataService, self.grocer, self.workspaceOps)
 
     def loaderArgs(self):
         return json.loads(self.grocer.executeRecipe.call_args.kwargs["loaderArgs"])
@@ -79,7 +79,7 @@ def test_load():
     assert loaderArgs["Facility"] == Config["liveData.facility.name"]
     assert loaderArgs["Instrument"] == Config["liveData.instrument.name"]
     assert loaderArgs["PreserveEvents"] is True
-    h.workspaces.deleteWorkspaceUnconditional.assert_not_called()
+    h.workspaceOps.deleteWorkspaceUnconditional.assert_not_called()
 
 
 def test_start_time_from_duration():
@@ -118,7 +118,7 @@ def test_requested_does_not_warn():
 def test_run_status_running():
     h = Harness(runStatus=RunStatus.RUNNING.value)
     assert h.source.load(item(LIVE_ARGS), "out").workspace == "out"
-    h.workspaces.deleteWorkspaceUnconditional.assert_not_called()
+    h.workspaceOps.deleteWorkspaceUnconditional.assert_not_called()
 
 
 @pytest.mark.parametrize(
@@ -129,7 +129,7 @@ def test_run_status_not_running_when_requested(status, endRunNumber):
     h = Harness(runStatus=status.value)
     with pytest.raises(LiveDataState) as e:
         h.source.load(item(LIVE_ARGS), "out")
-    h.workspaces.deleteWorkspaceUnconditional.assert_called_once_with("out")
+    h.workspaceOps.deleteWorkspaceUnconditional.assert_called_once_with("out")
     if endRunNumber is not None:
         assert e.value.model.endRunNumber == endRunNumber
 
@@ -138,7 +138,7 @@ def test_run_status_not_running_in_fallback():
     h = Harness(runStatus=RunStatus.PAUSED.value)
     with pytest.raises(RuntimeError, match="there is a problem with the live-data run"):
         h.source.load(item(), "out")
-    h.workspaces.deleteWorkspaceUnconditional.assert_called_once_with("out")
+    h.workspaceOps.deleteWorkspaceUnconditional.assert_called_once_with("out")
 
 
 def test_run_status_invalid_is_ignored():
@@ -148,28 +148,28 @@ def test_run_status_invalid_is_ignored():
     with mock.patch.object(module, "logger") as mockLogger:
         assert h.source.load(item(LIVE_ARGS), "out").workspace == "out"
     mockLogger.debug.assert_called_once()
-    h.workspaces.deleteWorkspaceUnconditional.assert_not_called()
+    h.workspaceOps.deleteWorkspaceUnconditional.assert_not_called()
 
 
 def test_run_transition_when_requested():
     h = Harness(liveRunNumber="54321")
     with pytest.raises(LiveDataState):
         h.source.load(item(LIVE_ARGS), "out")
-    h.workspaces.deleteWorkspaceUnconditional.assert_called_once_with("out")
+    h.workspaceOps.deleteWorkspaceUnconditional.assert_called_once_with("out")
 
 
 def test_not_the_live_run_in_fallback():
     h = Harness(liveRunNumber="54321")
     with pytest.raises(RuntimeError, match="nor is it the live-data run"):
         h.source.load(item(), "out")
-    h.workspaces.deleteWorkspaceUnconditional.assert_called_once_with("out")
+    h.workspaceOps.deleteWorkspaceUnconditional.assert_called_once_with("out")
 
 
 def test_run_number_not_set_when_requested_is_filled_in():
     h = Harness(liveRunNumber=None)
     h.source.load(item(LIVE_ARGS), "out")
     assert h.mutableRun["run_number"] == RUN_NUMBER
-    h.workspaces.deleteWorkspaceUnconditional.assert_not_called()
+    h.workspaceOps.deleteWorkspaceUnconditional.assert_not_called()
 
 
 def test_run_number_not_set_in_fallback():
@@ -177,4 +177,4 @@ def test_run_number_not_set_in_fallback():
     with pytest.raises(RuntimeError, match="nor is it the live-data run"):
         h.source.load(item(), "out")
     assert h.mutableRun == {}
-    h.workspaces.deleteWorkspaceUnconditional.assert_called_once_with("out")
+    h.workspaceOps.deleteWorkspaceUnconditional.assert_called_once_with("out")

@@ -7,6 +7,9 @@ from snapred.meta.mantid.WorkspaceNameGenerator import WorkspaceName
 
 PROVENANCE_SEPARATOR = ">"
 
+# The loader of data that is reused from a cache.
+CACHED_LOADER = "cached"
+
 
 @dataclass
 class SourcedData:
@@ -15,6 +18,8 @@ class SourcedData:
 
     `provenance` is the chain of sources that produced it, from the original source to the final one.
     `derivedFrom` is the data that a deriving source obtained, and derived this data from, if any.
+    `alsoLoaded` are the other workspaces that the source loaded with this one, from the same file:
+    they have the same provenance (for example, the mask that is loaded with a calibration table).
     """
 
     workspace: WorkspaceName
@@ -22,6 +27,7 @@ class SourcedData:
     resolution: Resolution
     provenance: List[DataSourceKind] = field(default_factory=list)
     derivedFrom: Optional["SourcedData"] = None
+    alsoLoaded: List[WorkspaceName] = field(default_factory=list)
 
     @property
     def dataSource(self) -> str:

@@ -49,13 +49,14 @@ from snapred.backend.dao.RunMetadata import RunMetadata
 from snapred.backend.dao.state import DetectorState
 from snapred.backend.dao.WorkspaceMetadata import UNSET, DiffcalStateMetadata, WorkspaceMetadata
 from snapred.backend.data.GroceryService import GroceryService
+from snapred.backend.data.source.Product import Product
+from snapred.backend.data.source.Resolution import Resolution
 from snapred.backend.error.AlgorithmException import AlgorithmException
 from snapred.backend.recipe.algorithm.MantidSnapper import MantidSnapper
 from snapred.meta.Config import Config, Resource
 from snapred.meta.InternalConstants import ReservedRunNumber
 from snapred.meta.mantid.WorkspaceNameGenerator import ValueFormatter as wnvf
 from snapred.meta.mantid.WorkspaceNameGenerator import WorkspaceNameGenerator as wng
-from snapred.meta.mantid.WorkspaceNameGenerator import WorkspaceType
 
 ThisService = "snapred.backend.data.GroceryService."
 
@@ -356,56 +357,6 @@ class TestGroceryService(unittest.TestCase):
         assert "some" in res
         assert ".nxs.h5" in res
 
-    def test_diffcal_table_filename_from_workspaceName(self):
-        workspaceName = wng.diffCalTable().runNumber(self.runNumber).version(self.version).build()
-        with mock.patch.object(self.instance, "_lookupDiffcalRunNumber", return_value=self.runNumber):
-            res = self.instance._createDiffCalTableFilepathFromWsName(
-                self.useLiteMode,
-                self.version,
-                workspaceName,
-                self.stateId,
-            )
-            assert workspaceName in res
-            assert self.runNumber in res
-            assert wnvf.formatVersion(self.version) in res
-            assert ".h5" in res
-
-    def test_diffcal_table_filename_from_workspaceName_failure_name_mismatch(self):
-        workspaceName = "bogus_name_"
-        mockIndexer = mock.Mock()
-        mockIndexer.readRecord = mock.Mock()
-        mockDataService = mock.Mock()
-        mockDataService.calibrationIndexer = mock.Mock(return_value=mockIndexer)
-        with mock.patch.object(self.instance, "_lookupDiffcalRunNumber", return_value=self.runNumber):
-            self.instance.dataService = mockDataService
-            with pytest.raises(ValueError, match=r".*Workspace name .* does not match the expected *"):
-                self.instance._createDiffCalTableFilepathFromWsName(
-                    self.useLiteMode,
-                    self.version,
-                    workspaceName,
-                    "stateId",
-                )
-
-    def test_diffcal_table_filename(self):
-        # Test name generation for diffraction-calibration table filename
-        res = self.instance._createDiffCalTableFilepath(self.runNumber, self.useLiteMode, self.version, self.stateId)
-        assert self.difc_name in res
-        assert self.runNumber in res
-        assert wnvf.formatVersion(self.version) in res
-        assert ".h5" in res
-
-    def test_normalization_workspace_filename(self):
-        # Test name generation for diffraction-calibration table filename
-        self.instance.dataService.normalizationIndexer = self.mockIndexer("root", "normalization")
-        res = self.instance._lookupNormalizationWorkspaceFilename(
-            self.runNumber, self.useLiteMode, self.version, self.stateId
-        )
-        assert self.runNumber in res
-        assert wnvf.formatVersion(self.version) in res
-        assert ".nxs" in res
-
-    ## TESTS OF WORKSPACE NAME METHODS
-
     def test_neutron_workspacename_plain(self):
         """Test the creation of a plain nexus workspace name"""
         res = self.instance._createNeutronWorkspaceName(self.runNumber, False)
@@ -497,14 +448,6 @@ class TestGroceryService(unittest.TestCase):
         assert self.runNumber in res
         assert wnvf.formatVersion(self.version) in res
         assert "mask" in res
-
-    def test_normalization_workspacename(self):
-        # Test name generation for normalization workspaces
-        res = self.instance._createNormalizationWorkspaceName(self.runNumber, self.useLiteMode, self.version, False)
-        assert self.runNumber in res
-        assert wnvf.formatVersion(self.version) in res
-
-    ## TESTS OF ACCESS METHODS
 
     def test_workspaceDoesExist_false(self):
         wsname = "_test_ws_"
@@ -612,61 +555,6 @@ class TestGroceryService(unittest.TestCase):
         self.instance._createGroupingWorkspaceName.assert_not_called()
         assert self.instance._loadedGroupings == {key: wsname}
 
-    def test_updateInstrumentCacheFromADS_noop(self):
-        """ws is not in cache and not in ADS"""
-        runId = "555"
-        stateId = self.stateId
-        useLiteMode = True
-        key = self.instance._key(stateId, useLiteMode)
-        wsname = "_test_ws_"
-        self.instance._createRawNeutronWorkspaceName = mock.Mock(return_value=wsname)
-        assert self.instance._loadedInstruments == {}
-        assert not mtd.doesExist(wsname)
-        self.instance._updateInstrumentCacheFromADS(runId, useLiteMode, key)
-        assert self.instance._loadedInstruments == {}
-        assert not mtd.doesExist(wsname)
-
-    def test_updateInstrumentCacheFromADS_both(self):
-        """ws is in cache and in ADS"""
-        runId = "555"
-        stateId = self.stateId
-        useLiteMode = True
-        key = self.instance._key(stateId, useLiteMode)
-        wsname = "_test_ws_"
-        self.instance._createRawNeutronWorkspaceName = mock.Mock(return_value=wsname)
-        self.instance._loadedInstruments[key] = wsname
-        self.create_dumb_workspace(wsname)
-        assert mtd.doesExist(wsname)
-        self.instance._updateInstrumentCacheFromADS(runId, useLiteMode, key)
-        assert self.instance._loadedInstruments == {key: wsname}
-
-    def test_updateInstrumentCacheFromADS_cache_no_ADS(self):
-        """ws is in cache but not ADS"""
-        runId = "555"
-        stateId = self.stateId
-        useLiteMode = True
-        key = self.instance._key(stateId, useLiteMode)
-        wsname = "_test_ws_"
-        self.instance._createRawNeutronWorkspaceName = mock.Mock(return_value=wsname)
-        self.instance._loadedInstruments[key] = wsname
-        assert not mtd.doesExist(wsname)
-        self.instance._updateInstrumentCacheFromADS(runId, useLiteMode, key)
-        assert self.instance._loadedInstruments == {}
-
-    def test_updateInstrumentCacheFromADS_ADS_no_cache(self):
-        """ws is in ADS and not in cache"""
-        runId = "555"
-        stateId = self.stateId
-        useLiteMode = True
-        key = self.instance._key(stateId, useLiteMode)
-        wsname = "_test_ws_"
-        self.instance._createRawNeutronWorkspaceName = mock.Mock(return_value=wsname)
-        self.create_dumb_workspace(wsname)
-        assert self.instance._loadedInstruments == {}
-        assert mtd.doesExist(wsname)
-        self.instance._updateInstrumentCacheFromADS(runId, useLiteMode, key)
-        assert self.instance._loadedInstruments == {key: wsname}
-
     def test_rebuildNeutronCache(self):
         """Test the correct behavior of the rebuildNeutronCache method"""
         runId = "555"
@@ -693,10 +581,9 @@ class TestGroceryService(unittest.TestCase):
         useLiteMode = True
         key = self.instance._key(stateId, useLiteMode)
         wsname = "_test_ws_"
-        self.instance._createRawNeutronWorkspaceName = mock.Mock(return_value=wsname)
-        self.instance._loadedInstruments[key] = wsname
+        self.instance.instrumentDonors.loadedInstruments[key] = wsname
         self.instance.rebuildInstrumentCache()
-        assert self.instance._loadedInstruments == {}
+        assert self.instance.instrumentDonors.loadedInstruments == {}
 
     def test_rebuildCache(self):
         """Test the correct behavior of the rebuildCache method"""
@@ -704,37 +591,36 @@ class TestGroceryService(unittest.TestCase):
         runId = "555"
         useLiteMode = True
         wsname = "_test_ws_"
-        self.instance._createRawNeutronWorkspaceName = mock.Mock(return_value=wsname)
         key = (runId, useLiteMode)
         self.instance.neutronData.cache.loadedRuns[key] = 1
         self.instance._loadedGroupings[self.instance._key(groupingScheme, runId, useLiteMode)] = wsname
-        self.instance._loadedInstruments[key] = wsname
+        self.instance.instrumentDonors.loadedInstruments[key] = wsname
         self.instance.rebuildCache()
         assert self.instance.neutronData.cache.loadedRuns == {}
         assert self.instance._loadedGroupings == {}
-        assert self.instance._loadedInstruments == {}
+        assert self.instance.instrumentDonors.loadedInstruments == {}
 
     def test_clearLiveDataCache(self):
-        self.instance._createRawNeutronWorkspaceName = mock.Mock(
-            side_effect=lambda runNumber, useLiteMode: f"_test_ws_{runNumber}_{useLiteMode}"
-        )
-        self.instance.deleteWorkspaceUnconditional = mock.Mock()
+        # The neutron-data cache deletes through the shared `WorkspaceOperations`.
+        self.instance.workspaceOps.deleteWorkspaceUnconditional = mock.Mock()
         startKeys = [("23456", True), ("23457", False), ("23458", True)]
         startRunCache = {k: 0 for k in startKeys}
         for useLiteMode in (True, False):
+            self.instance.workspaceOps.deleteWorkspaceUnconditional.reset_mock()
             runNumbers = ("12345", "12346", "12347", "12348", "12349")
             keys = [(runNumber, useLiteMode) for runNumber in runNumbers]
             self.instance.neutronData.cache.loadedRuns = startRunCache.copy()
             self.instance.neutronData.cache.loadedRuns.update({k: 0 for k in keys})
 
-            self.instance.neutronData.cache.uncacheableKeys = keys
+            # A copy: the cache empties its own list.
+            self.instance.neutronData.cache.uncacheableKeys = list(keys)
             self.instance.clearLiveDataCache()
             assert self.instance.neutronData.cache.uncacheableKeys == []
             assert self.instance.neutronData.cache.loadedRuns == startRunCache
-            for k in keys:
-                self.instance.deleteWorkspaceUnconditional.assert_called_with(
-                    self.instance._createRawNeutronWorkspaceName(*k)
-                )
+            self.instance.workspaceOps.deleteWorkspaceUnconditional.assert_has_calls(
+                [mock.call(self.instance._createRawNeutronWorkspaceName(*k)) for k in keys], any_order=True
+            )
+            assert self.instance.workspaceOps.deleteWorkspaceUnconditional.call_count == len(keys)
 
     def test_workspaceTagFunctions(self):
         wsname = mtd.unique_name(prefix="testWorkspaceTags_")
@@ -1022,6 +908,9 @@ class TestGroceryService(unittest.TestCase):
         )
 
         self.instance.dataService.calibrationIndexer = self.mockIndexer("root", "diffraction")
+        self.instance.dataService.readCalibrationRecord = mock.Mock(
+            return_value=mock.MagicMock(version=self.version, runNumber=self.runNumber1, useLiteMode=False)
+        )
 
         assert mtd.doesExist(diffCalOutputName)
         testTitle = "I'm a little teapot"
@@ -1030,37 +919,6 @@ class TestGroceryService(unittest.TestCase):
         assert items[0] == diffCalOutputName
         assert mtd.doesExist(diffCalOutputName)
         assert mtd[diffCalOutputName].getTitle() == testTitle
-
-    def test_fetch_grocery_list_diffcal_table(self):
-        # Test of workspace type "diffcal_table" as `Input` argument in the `GroceryList`
-        self.instance._fetchInstrumentDonor = mock.Mock(return_value=self.sampleWS)
-        with state_root_redirect(self.instance.dataService) as tmpRoot:
-            self.instance.dataService.calibrationIndexer = self.mockIndexer(tmpRoot.path(), "diffraction")
-            groceryList = (
-                GroceryListItem.builder().native().diffcal_table("stateId", self.version, self.runNumber1).buildList()
-            )
-            # independently construct the pathname, move file to there, assert exists
-            diffCalTableName = wng.diffCalTable().runNumber(self.runNumber1).version(self.version).build()
-            diffCalMaskName = wng.diffCalMask().runNumber(self.runNumber1).version(self.version).build()
-            self.instance._lookupDiffCalWorkspaceNames = mock.Mock(return_value=(diffCalTableName, diffCalMaskName))
-            diffCalTableFilename = self.instance._createDiffCalTableFilepath(
-                diffcalRunNumber=groceryList[0].runNumber,
-                useLiteMode=groceryList[0].useLiteMode,
-                version=self.version,
-                state="stateId",
-            )
-            tmpRoot.addFileAs(self.sampleDiffCalFilePath, diffCalTableFilename)
-            assert Path(diffCalTableFilename).exists()
-            # fetch the workspace
-            assert not mtd.doesExist(diffCalTableName)
-
-            with (
-                Config_override("instrument.native.pixelResolution", 16),
-                Config_override("instrument.native.name", "fakesnap"),
-            ):
-                items = self.instance.fetchGroceryList(groceryList)
-            assert items[0] == diffCalTableName
-            assert mtd.doesExist(diffCalTableName)
 
     def test_validateCalibrationMask(self):
         # load a diffcal mask and validate it
@@ -1081,361 +939,12 @@ class TestGroceryService(unittest.TestCase):
             ):
                 self.instance._validateWorkspaceInstrument(item, "someMask")
 
-    def test_validateCalibrationTable(self):
-        # load a diffcal table and validate it
-        testCalibrationTable = self.generateTestDiffcalTable()
-        item = GroceryListItem.builder().native().diffcal_table(self.runNumber1, self.version).buildList()[0]
-        with Config_override("instrument.native.pixelResolution", 16):
-            self.instance._validateCalibrationTable(item, testCalibrationTable)
-
-    def test_validateCalibrationTable_fail_workspaceExists(self):
-        item = GroceryListItem.builder().native().diffcal_table(self.runNumber1, self.version).buildList()[0]
-        with pytest.raises(
-            RuntimeError,
-            match="does not exist in the ADS.",
-        ):
-            self.instance._validateCalibrationTable(item, "does not exist")
-
-    def test_validateCalibrationTable(self):
-        # load a diffcal table and validate it
-        testCalibrationTable = self.generateTestDiffcalTable()
-        item = GroceryListItem.builder().native().diffcal_table(self.runNumber1, self.version).buildList()[0]
-        with pytest.raises(
-            RuntimeError,
-            match="Expected 1179648 rows for the native resolution.",
-        ):
-            self.instance._validateCalibrationTable(item, testCalibrationTable)
-
-    def test_validateCalibrationTable_fail_invalidDifcValues(self):
-        # load a diffcal table and validate it
-        testCalibrationTable = self.generateTestDiffcalTable()
-        mtd[testCalibrationTable].removeColumn("difc")
-        mtd[testCalibrationTable].addColumn("float", "difc")
-        item = GroceryListItem.builder().native().diffcal_table(self.runNumber1, self.version).buildList()[0]
-        with Config_override("instrument.native.pixelResolution", 16):
-            with pytest.raises(
-                RuntimeError,
-                match="All 'difc' values must be positive floats.",
-            ):
-                self.instance._validateCalibrationTable(item, testCalibrationTable)
-
-    def test_fetch_grocery_list_diffcal_table_cached(self):
-        # Test of workspace type "diffcal_table" as `Input` argument in the `GroceryList`:
-        #   workspace already in ADS
-        self.instance.grocer = mock.Mock()
-        groceryList = GroceryListItem.builder().native().diffcal_table(self.runNumber1, self.version).buildList()
-
-        diffCalTableName = wng.diffCalTable().runNumber(self.runNumber1).version(self.version).build()
-        diffCalMaskName = wng.diffCalMask().runNumber(self.runNumber1).version(self.version).build()
-        self.instance.dataService.calibrationIndexer = self.mockIndexer(calType="calibration")
-        self.instance._createDiffCalTableFilepathFromWsName = mock.Mock(return_value="does/not/matter/is/cached")
-        self.instance._lookupDiffCalWorkspaceNames = mock.Mock(return_value=(diffCalTableName, diffCalMaskName))
-
-        # Both table and mask workspace must be resident in the ADS, otherwise a reload will be triggered.
-        CloneWorkspace(
-            InputWorkspace=self.sampleTableWS,
-            OutputWorkspace=diffCalTableName,
-        )
-        assert mtd.doesExist(diffCalTableName)
-        CloneWorkspace(
-            InputWorkspace=self.sampleMaskWS,
-            OutputWorkspace=diffCalMaskName,
-        )
-        assert mtd.doesExist(diffCalMaskName)
-
-        items = self.instance.fetchGroceryList(groceryList)
-        assert items[0] == diffCalTableName
-        self.instance.grocer.executeRecipe.assert_not_called()
-
-    def test_fetch_grocery_list_diffcal_table_cached_no_mask(self):
-        # Test of workspace type "diffcal_table" as `Input` argument in the `GroceryList`:
-        #   the table workspace is already in the ADS but the corresponding mask workspace is absent.
-        self.instance._fetchInstrumentDonor = mock.Mock(return_value=self.sampleWS)
-        with state_root_redirect(self.instance.dataService) as tmpRoot:
-            self.instance.dataService.calibrationIndexer = self.mockIndexer(tmpRoot.path(), "diffraction")
-            groceryList = (
-                GroceryListItem.builder().native().diffcal_table("stateId", self.version, self.runNumber1).buildList()
-            )
-            # independently construct the pathname, move file to there, assert exists
-            diffCalTableName = wng.diffCalTable().runNumber(self.runNumber1).version(self.version).build()
-            diffCalMaskName = wng.diffCalMask().runNumber(self.runNumber1).version(self.version).build()
-            self.instance._lookupDiffCalWorkspaceNames = mock.Mock(return_value=(diffCalTableName, diffCalMaskName))
-            diffCalTableFilename = self.instance._createDiffCalTableFilepath(
-                diffcalRunNumber=groceryList[0].runNumber,
-                useLiteMode=groceryList[0].useLiteMode,
-                version=self.version,
-                state="stateId",
-            )
-            tmpRoot.addFileAs(self.sampleDiffCalFilePath, diffCalTableFilename)
-            assert Path(diffCalTableFilename).exists()
-
-            # When both table and mask workspaces exist for the given calibration:
-            #   both must be resident in the ADS, otherwise a reload will be triggered.
-            CloneWorkspace(
-                InputWorkspace=self.sampleTableWS,
-                OutputWorkspace=diffCalTableName,
-            )
-            assert mtd.doesExist(diffCalTableName)
-            assert not mtd.doesExist(diffCalMaskName)
-            with (
-                Config_override("instrument.native.pixelResolution", 16),
-                Config_override("instrument.native.name", "fakesnap"),
-            ):
-                wss = self.instance.fetchGroceryList(groceryList)  # noqa: F841
-            assert mtd.doesExist(diffCalTableName)
-            assert mtd.doesExist(diffCalMaskName)
-
-    def test_fetch_grocery_list_diffcal_table_loads_mask(self):
-        # Test of workspace type "diffcal_table" as `Input` argument in the `GroceryList`:
-        #   * corresponding mask workspace is also loaded from the hdf5-format file.
-        self.instance._fetchInstrumentDonor = mock.Mock(return_value=self.sampleWS)
-        with state_root_redirect(self.instance.dataService) as tmpRoot:
-            self.instance.dataService.calibrationIndexer = self.mockIndexer(tmpRoot.path(), "diffraction")
-            groceryList = (
-                GroceryListItem.builder().native().diffcal_table("stateId", self.version, self.runNumber1).buildList()
-            )
-            diffCalTableName = wng.diffCalTable().runNumber(self.runNumber1).version(self.version).build()
-            diffCalMaskName = wng.diffCalMask().runNumber(self.runNumber1).version(self.version).build()
-            self.instance._lookupDiffCalWorkspaceNames = mock.Mock(return_value=(diffCalTableName, diffCalMaskName))
-            diffCalTableFilename = self.instance._createDiffCalTableFilepath(
-                diffcalRunNumber=groceryList[0].runNumber,
-                useLiteMode=groceryList[0].useLiteMode,
-                version=self.version,
-                state="stateId",
-            )
-            tmpRoot.addFileAs(self.sampleDiffCalFilePath, diffCalTableFilename)
-            assert Path(diffCalTableFilename).exists()
-
-            assert not mtd.doesExist(diffCalTableName)
-            assert not mtd.doesExist(diffCalMaskName)
-            with (
-                Config_override("instrument.native.pixelResolution", 16),
-                Config_override("instrument.native.name", "fakesnap"),
-            ):
-                items = self.instance.fetchGroceryList(groceryList)
-            assert items[0] == diffCalTableName
-            assert mtd.doesExist(diffCalTableName)
-            assert mtd.doesExist(diffCalMaskName)
-
-    def test_fetch_grocery_list_diffcal_mask(self):
-        # Test of workspace type "diffcal_mask" as `Input` argument in the `GroceryList`
-        self.instance._fetchInstrumentDonor = mock.Mock(return_value=self.sampleWS)
-        with state_root_redirect(self.instance.dataService) as tmpRoot:
-            self.instance.dataService.calibrationIndexer = self.mockIndexer(tmpRoot.path(), "diffraction")
-            groceryList = (
-                GroceryListItem.builder().native().diffcal_mask("stateId", self.version, self.runNumber1).buildList()
-            )
-            diffCalTableName = wng.diffCalTable().runNumber(self.runNumber1).version(self.version).build()
-            diffCalMaskName = wng.diffCalMask().runNumber(self.runNumber1).version(self.version).build()
-
-            # DiffCal filename is constructed from the table name
-            diffCalTableFilename = self.instance._createDiffCalTableFilepath(
-                diffcalRunNumber=groceryList[0].runNumber,
-                useLiteMode=groceryList[0].useLiteMode,
-                version=groceryList[0].diffCalVersion,
-                state="stateId",
-            )
-            tmpRoot.addFileAs(self.sampleDiffCalFilePath, diffCalTableFilename)
-            assert Path(diffCalTableFilename).exists()
-
-            assert not mtd.doesExist(diffCalMaskName)
-            self.instance._lookupDiffCalWorkspaceNames = mock.Mock(return_value=(diffCalTableName, diffCalMaskName))
-            with (
-                Config_override("instrument.native.pixelResolution", 16),
-                Config_override("instrument.native.name", "fakesnap"),
-            ):
-                items = self.instance.fetchGroceryList(groceryList)
-            assert items[0] == diffCalMaskName
-            assert mtd.doesExist(diffCalMaskName)
-
-    def test_fetch_grocery_list_diffcal_mask_no_mask(self):
-        # Test of workspace type "diffcal_mask" as `Input` argument in the `GroceryList`:
-        #   a mask may not exist corresponding to a given calibration -- this is not an error.
-        self.instance._fetchInstrumentDonor = mock.Mock(return_value=self.sampleWS)
-        with state_root_redirect(self.instance.dataService) as tmpRoot:
-            self.instance.dataService.calibrationIndexer = self.mockIndexer(tmpRoot.path(), "diffraction")
-            groceryList = GroceryListItem.builder().native().diffcal_mask(self.runNumber1, self.version).buildList()
-            diffCalTableName = wng.diffCalTable().runNumber(self.runNumber1).version(self.version).build()
-            diffCalMaskName = None
-            self.instance._lookupDiffCalWorkspaceNames = mock.Mock(return_value=(diffCalTableName, diffCalMaskName))
-            self.instance.fetchCalibrationWorkspaces = mock.Mock(return_value=(diffCalTableName, None))
-            with Config_override("instrument.native.pixelResolution", 16):
-                items = self.instance.fetchGroceryList(groceryList)
-            assert items[0] == ""
-
-    def test_fetch_grocery_list_diffcal_mask_cached(self):
-        # Test of workspace type "diffcal_mask" as `Input` argument in the `GroceryList`:
-        #   workspace already in ADS
-        groceryList = GroceryListItem.builder().native().diffcal_mask(self.runNumber1, self.version).buildList()
-        diffCalTableName = wng.diffCalTable().runNumber(self.runNumber1).version(self.version).build()
-        diffCalMaskName = wng.diffCalMask().runNumber(self.runNumber1).version(self.version).build()
-        self.instance._lookupDiffCalWorkspaceNames = mock.Mock(return_value=(diffCalTableName, diffCalMaskName))
-        self.instance.dataService.calibrationIndexer = self.mockIndexer("root", "diffraction")
-        CloneWorkspace(
-            InputWorkspace=self.sampleMaskWS,
-            OutputWorkspace=diffCalMaskName,
-        )
-        assert mtd.doesExist(diffCalMaskName)
-        testTitle = "I'm a little teapot"
-        mtd[diffCalMaskName].setTitle(testTitle)
-
-        # Reloading is triggered based on whether or not the corresponding table workspace is in the ADS.
-        diffCalTableName = wng.diffCalTable().runNumber(self.runNumber1).version(self.version).build()
-        CloneWorkspace(
-            InputWorkspace=self.sampleTableWS,
-            OutputWorkspace=diffCalTableName,
-        )
-        assert mtd.doesExist(diffCalTableName)
-
-        items = self.instance.fetchGroceryList(groceryList)
-        assert items[0] == diffCalMaskName
-        assert mtd.doesExist(diffCalMaskName)
-        assert mtd[diffCalMaskName].getTitle() == testTitle
-
-    def test_fetch_grocery_list_diffcal_mask_loads_table(self):
-        # Test of workspace type "diffcal_mask" as `Input` argument in the `GroceryList`:
-        #   * corresponding table workspace is also loaded from the hdf5-format file.
-
-        self.instance._fetchInstrumentDonor = mock.Mock(return_value=self.sampleWS)
-        with state_root_redirect(self.instance.dataService) as tmpRoot:
-            self.instance.dataService.calibrationIndexer = self.mockIndexer(tmpRoot.path(), "diffraction")
-            groceryList = (
-                GroceryListItem.builder().native().diffcal_mask("stateId", self.version, self.runNumber1).buildList()
-            )
-            diffCalTableName = wng.diffCalTable().runNumber(self.runNumber1).version(self.version).build()
-            diffCalMaskName = wng.diffCalMask().runNumber(self.runNumber1).version(self.version).build()
-
-            # DiffCal filename is constructed from the table name
-            diffCalTableName = wng.diffCalTable().runNumber(self.runNumber1).version(self.version).build()
-            self.instance._lookupDiffCalWorkspaceNames = mock.Mock(return_value=(diffCalTableName, diffCalMaskName))
-            diffCalTableFilename = self.instance._createDiffCalTableFilepath(
-                diffcalRunNumber=groceryList[0].runNumber,
-                useLiteMode=groceryList[0].useLiteMode,
-                version=groceryList[0].diffCalVersion,
-                state="stateId",
-            )
-            tmpRoot.addFileAs(self.sampleDiffCalFilePath, diffCalTableFilename)
-            assert Path(diffCalTableFilename).exists()
-
-            assert not mtd.doesExist(diffCalMaskName)
-            assert not mtd.doesExist(diffCalTableName)
-            with (
-                Config_override("instrument.native.pixelResolution", 16),
-                Config_override("instrument.native.name", "fakesnap"),
-            ):
-                items = self.instance.fetchGroceryList(groceryList)
-            assert items[0] == diffCalMaskName
-            assert mtd.doesExist(diffCalMaskName)
-            assert mtd.doesExist(diffCalTableName)
-
-    @mock.patch(ThisService + "logger")
-    def test_fetch_grocery_list_normalization(self, mockLogger):
-        # Test of workspace type "normalization" as `Input` argument in the `GroceryList`
-        self.instance._fetchInstrumentDonor = mock.Mock(return_value=self.sampleWS)
-        with state_root_redirect(self.instance.dataService) as tmpRoot:
-            self.instance.dataService.normalizationIndexer = self.mockIndexer(tmpRoot.path(), "normalization")
-            groceryList = (
-                GroceryListItem.builder().lite().normalization(self.runNumber1, "statId", self.version).buildList()
-            )
-            self.instance._processNeutronDataCopy = mock.Mock()
-            self.instance._validateWorkspaceInstrument = mock.Mock()
-            self.instance.dataService.generateInstrumentState = mock.Mock(
-                return_value=DAOFactory.default_instrument_state
-            )
-            # normalization filename is constructed
-            normalizationWorkspaceName = (
-                wng.rawVanadium().runNumber(self.runNumber1).version(self.version).hidden(True).build()
-            )
-            normalizationFilename = self.instance._lookupNormalizationWorkspaceFilename(
-                normcalRunNumber=groceryList[0].runNumber,
-                useLiteMode=groceryList[0].useLiteMode,
-                version=self.version,
-                state="stateId",
-            )
-            tmpRoot.addFileAs(self.sampleWSFilePath, normalizationFilename)
-            assert Path(normalizationFilename).exists()
-
-            assert not mtd.doesExist(normalizationWorkspaceName)
-            items = self.instance.fetchGroceryList(groceryList)
-            assert items[0] == normalizationWorkspaceName
-            assert mtd.doesExist(normalizationWorkspaceName)
-            self.instance._processNeutronDataCopy.assert_called_once_with(groceryList[0], normalizationWorkspaceName)
-            self.instance._validateWorkspaceInstrument.assert_called_once_with(
-                groceryList[0], normalizationWorkspaceName
-            )
-
-            mockLogger.info.assert_any_call(
-                f"Fetching normalization workspace for run {self.runNumber1}, version {self.version}"
-            )
-
-    @mock.patch(ThisService + "logger")
-    def test_fetch_grocery_list_normalization_bust_cache(self, mockLogger):
-        # Test of workspace type "normalization" as `Input` argument in the `GroceryList`
-        self.instance._fetchInstrumentDonor = mock.Mock(return_value=self.sampleWS)
-        self.instance._processNeutronDataCopy = mock.Mock()
-        self.instance._validateWorkspaceInstrument = mock.Mock()
-        with state_root_redirect(self.instance.dataService) as tmpRoot:
-            self.instance.dataService.normalizationIndexer = self.mockIndexer(tmpRoot.path(), "normalization")
-            self.instance.dataService.generateInstrumentState = mock.Mock(
-                return_value=DAOFactory.default_instrument_state
-            )
-
-            version2 = self.version + 1
-            groceryList = (
-                GroceryListItem.builder().native().normalization(self.runNumber1, "stateId", self.version).buildList()
-            )
-            groceryList2 = (
-                GroceryListItem.builder().native().normalization(self.runNumber1, "stateId", version2).buildList()
-            )
-
-            # normalization filename is constructed
-            normalizationWorkspaceName = (
-                wng.rawVanadium().runNumber(self.runNumber1).version(self.version).hidden(True).build()
-            )
-            normalizationFilename = self.instance._lookupNormalizationWorkspaceFilename(
-                normcalRunNumber=groceryList[0].runNumber,
-                useLiteMode=groceryList[0].useLiteMode,
-                version=self.version,
-                state="stateID",
-            )
-            tmpRoot.addFileAs(self.sampleWSFilePath, normalizationFilename)
-            assert Path(normalizationFilename).exists()
-
-            normalizationWorkspaceName2 = (
-                wng.rawVanadium().runNumber(self.runNumber1).version(version2).hidden(True).build()
-            )
-            normalizationFilename2 = self.instance._lookupNormalizationWorkspaceFilename(
-                normcalRunNumber=groceryList2[0].runNumber,
-                useLiteMode=groceryList2[0].useLiteMode,
-                version=version2,
-                state="stateId",
-            )
-            tmpRoot.addFileAs(self.sampleWSFilePath, normalizationFilename2)
-            assert Path(normalizationFilename2).exists()
-
-            assert not mtd.doesExist(normalizationWorkspaceName)
-            items = self.instance.fetchGroceryList(groceryList)
-            assert items[0] == normalizationWorkspaceName
-            assert mtd.doesExist(normalizationWorkspaceName)
-            self.instance._processNeutronDataCopy.assert_called_once()
-            self.instance._processNeutronDataCopy.reset_mock()
-
-            assert not mtd.doesExist(normalizationWorkspaceName2)
-            items = self.instance.fetchGroceryList(groceryList2)
-            assert mtd.doesExist(normalizationWorkspaceName2)
-            assert not mtd.doesExist(normalizationWorkspaceName)
-            assert items[0] == normalizationWorkspaceName2
-            self.instance._processNeutronDataCopy.assert_called_once()
-
-            mockLogger.info.assert_any_call(
-                f"Fetching normalization workspace for run {self.runNumber1}, version {self.version}"
-            )
-
     def test_fetch_grocery_list_normalization_cached(self):
         # Test of workspace type "normalization" as `Input` argument in the `GroceryList`:
         #   workspace already in ADS
         self.instance.grocer = mock.Mock()
-        self.instance.dataService.normalizationIndexer = self.mockIndexer()
+        self.instance.dataService.readNormalizationRecord = mock.Mock(return_value=mock.Mock(runNumber=self.runNumber1))
+        self.instance.dataService.normalizationDataPath = mock.Mock(return_value=Path("/norm"))
         self.instance._processNeutronDataCopy = mock.Mock()
         groceryList = (
             GroceryListItem.builder().native().normalization(self.runNumber1, "stateId", self.version).buildList()
@@ -1457,21 +966,6 @@ class TestGroceryService(unittest.TestCase):
         assert mtd[normalizationWorkspaceName].getTitle() == testTitle
         assert self.instance.grocer.executeRecipe.call_count == 0
         self.instance._processNeutronDataCopy.assert_not_called()
-
-    def test_fetch_grocery_list_normalization_not_found_unreachable_code(self):
-        # Test of workspace type "normalization": no normalization exists
-        with state_root_redirect(self.instance.dataService) as tmpRoot:
-            self.instance.dataService.normalizationIndexer = self.mockIndexer(tmpRoot.path(), "normalization")
-            self.instance.dataService.normalizationIndexer.latestApplicableVersion = mock.Mock(return_value=None)
-
-            # Bypass "version" validation, to trigger "unreachable code" section:
-            groceryList = (
-                GroceryListItem.builder().native().normalization(self.runNumber1, "stateId", self.version).buildList()
-            )
-            groceryList[0].normCalVersion = None
-
-            with pytest.raises(RuntimeError, match="Could not find any Normalizations associated with run.*"):
-                self.instance.fetchGroceryList(groceryList)
 
     def test_fetch_grocery_list_reductionPixelMask(self):
         # Test of workspace type "reduction_pixel_mask" as `Input` argument in the `GroceryList`
@@ -1603,38 +1097,16 @@ class TestGroceryService(unittest.TestCase):
             6.496040375624123,
         )
 
-    def test_fetch_instrument_donor_neutron_data(self):
-        self.instance._createRawNeutronWorkspaceName = mock.Mock(return_value=self.sampleWS)
-        self.instance._updateNeutronCacheFromADS = mock.Mock()
-        self.instance._updateInstrumentCacheFromADS = mock.Mock()
-        self.instance.neutronData.cache.loadedRuns = {(self.runNumber, self.useLiteMode): 0}
-        self.instance._loadedInstruments = {}
-        testWS = self.instance._fetchInstrumentDonor(self.runNumber, self.useLiteMode)
-        assert testWS == self.sampleWS
-
-    def test_fetch_instrument_donor_neutron_data_is_cached(self):
-        self.instance._createRawNeutronWorkspaceName = mock.Mock(return_value=self.sampleWS)
-        self.instance._updateNeutronCacheFromADS = mock.Mock()
-        self.instance._updateInstrumentCacheFromADS = mock.Mock()
-        self.instance.neutronData.cache.loadedRuns = {(self.runNumber, self.useLiteMode): 0}
-        self.instance._loadedInstruments = {}
-        testWS = self.instance._fetchInstrumentDonor(self.runNumber, self.useLiteMode)  # noqa: F841
-        assert self.instance._loadedInstruments == {(self.stateId, self.useLiteMode): self.sampleWS}
-
     def test_fetch_instrument_donor_cached(self):
-        self.instance._updateNeutronCacheFromADS = mock.Mock()
-        self.instance._updateInstrumentCacheFromADS = mock.Mock()
         self.instance.neutronData.cache.loadedRuns = {}
-        self.instance._loadedInstruments = {(self.stateId, self.useLiteMode): self.sampleWS}
+        self.instance.instrumentDonors.loadedInstruments = {(self.stateId, self.useLiteMode): self.sampleWS}
         testWS = self.instance._fetchInstrumentDonor(self.runNumber, self.useLiteMode)
         assert testWS == self.sampleWS
 
     def test_fetch_instrument_donor_empty_instrument(self):
         self.instance.dataService.generateStateId = mock.Mock(return_value=(self.stateId2, self.detectorState2))
-        self.instance._updateNeutronCacheFromADS = mock.Mock()
-        self.instance._updateInstrumentCacheFromADS = mock.Mock()
         self.instance.neutronData.cache.loadedRuns = {}
-        self.instance._loadedInstruments = {}
+        self.instance.instrumentDonors.loadedInstruments = {}
         testWS = self.instance._fetchInstrumentDonor(self.runNumber, self.useLiteMode)
         assert mtd.doesExist(testWS)
         assert not testWS == self.sampleWS
@@ -1662,27 +1134,10 @@ class TestGroceryService(unittest.TestCase):
 
     def test_fetch_instrument_donor_empty_instrument_is_cached(self):
         self.instance.dataService.generateStateId = mock.Mock(return_value=(self.stateId2, self.detectorState2))
-        self.instance._updateNeutronCacheFromADS = mock.Mock()
-        self.instance._updateInstrumentCacheFromADS = mock.Mock()
         self.instance.neutronData.cache.loadedRuns = {}
-        self.instance._loadedInstruments = {}
+        self.instance.instrumentDonors.loadedInstruments = {}
         testWS = self.instance._fetchInstrumentDonor(self.runNumber, self.useLiteMode)
-        assert self.instance._loadedInstruments == {(self.stateId2, self.useLiteMode): testWS}
-
-    def test_update_instrument_cache_from_ADS_to_cache(self):
-        self.instance._createRawNeutronWorkspaceName = mock.Mock(return_value=self.sampleWS)
-        self.instance._loadedInstruments = {}
-        key = self.instance._key(self.stateId, self.useLiteMode)
-        self.instance._updateInstrumentCacheFromADS(self.runNumber, self.useLiteMode, key)
-        assert self.instance._loadedInstruments == {(self.stateId, self.useLiteMode): self.sampleWS}
-
-    def test_update_instrument_cache_from_ADS_cache_del(self):
-        testWSName = "not_any_workspace"
-        self.instance._createRawNeutronWorkspaceName = mock.Mock(return_value=testWSName)
-        key = self.instance._key(self.stateId, self.useLiteMode)
-        self.instance._loadedInstruments = {key: testWSName}
-        self.instance._updateInstrumentCacheFromADS(self.runNumber, self.useLiteMode, key)
-        assert self.instance._loadedInstruments == {}
+        assert self.instance.instrumentDonors.loadedInstruments == {(self.stateId2, self.useLiteMode): testWS}
 
     def test_fetchCompatibleMask(self):
         # Add an actual instrument state to the sample workspace
@@ -1835,13 +1290,13 @@ class TestGroceryService(unittest.TestCase):
         rawWsName = self.instance._createRawNeutronWorkspaceName("556854", False)
         self.instance.neutronData.cache.loadedRuns = {("556854", False): 0}
         self.instance._loadedGroupings = {("column", "556854", True): "d"}
-        self.instance._loadedInstruments = {("556854", False): rawWsName, ("556855", True): "hello"}
+        self.instance.instrumentDonors.loadedInstruments = {("556854", False): rawWsName, ("556855", True): "hello"}
         assert set(self.instance.getCachedWorkspaces()) == set([rawWsName, "d", "hello"])
 
     def test_getCachedWorkspaces_empty(self):
         self.instance.neutronData.cache.loadedRuns = {}
         self.instance._loadedGroupings = {}
-        self.instance._loadedInstruments = {}
+        self.instance.instrumentDonors.loadedInstruments = {}
 
         assert self.instance.getCachedWorkspaces() == []
 
@@ -1865,6 +1320,71 @@ class TestGroceryService(unittest.TestCase):
             assert not mtd.doesExist(oldName)
         for newName in newNames:
             assert mtd.doesExist(newName)
+
+    def test_getCachedWorkspaces_includes_the_data_products(self):
+        # The calibration and normalization caches are caches like the others.
+        tableCache = self.instance.dataProducts.resolver(Product.DIFFCAL_TABLE, Resolution.NATIVE).cache
+        tableCache.record("table")
+        self.instance.normalizationCache.record("normalization")
+        assert set(self.instance.getCachedWorkspaces()) == {"table", "normalization"}
+
+    def test_rebuildCache_includes_the_data_products(self):
+        tableCache = self.instance.dataProducts.resolver(Product.DIFFCAL_TABLE, Resolution.NATIVE).cache
+        tableCache.record("not_in_the_ADS")
+        self.instance.normalizationCache.record("not_in_the_ADS_either")
+        self.instance.rebuildCache()
+        assert self.instance.getCachedWorkspaces() == []
+
+    def test_clearADS_and_the_data_products(self):
+        tableCache = self.instance.dataProducts.resolver(Product.DIFFCAL_TABLE, Resolution.NATIVE).cache
+        # `clearADS` clears the workspaces that are not hidden.
+        table, normalization = "test_cached_table", "test_cached_normalization"
+        for ws in (table, normalization):
+            self.create_dumb_workspace(ws)
+        tableCache.record(table)
+        self.instance.normalizationCache.record(normalization)
+        self.instance.clearADS(exclude=self.exclude)
+        assert mtd.doesExist(table)
+        assert mtd.doesExist(normalization)
+        self.instance.clearADS(exclude=self.exclude, clearCache=True)
+        assert not mtd.doesExist(table)
+        assert not mtd.doesExist(normalization)
+        assert self.instance.getCachedWorkspaces() == []
+
+    def test_lookupDiffcalRunNumber(self):
+        record = mock.Mock(runNumber="12300")
+        with mock.patch.object(self.instance.dataService, "readCalibrationRecord", return_value=record) as read:
+            assert self.instance._lookupDiffcalRunNumber("12345", True, "stateId", 3) == "12300"
+        read.assert_called_once_with("12345", True, "stateId", 3)
+
+    def test_lookupDiffcalRunNumber_no_record(self):
+        with mock.patch.object(self.instance.dataService, "readCalibrationRecord", return_value=None):
+            with pytest.raises(RuntimeError, match=r"Could not find calibration record for run 12345 and version 3"):
+                self.instance._lookupDiffcalRunNumber("12345", True, "stateId", 3)
+
+    def test_fetch_grocery_list_diffcal_output_reads_the_record_of_the_run(self):
+        # The output is named for the calibration run of the record, which is read for the item's run.
+        item = (
+            GroceryListItem.builder()
+            .native()
+            .diffcal_output("stateId", self.version)
+            .unit(wng.Units.TOF)
+            .group(wng.Groups.UNFOC)
+            .build()
+        )
+        item.runNumber = self.runNumber1
+        self.instance._lookupDiffcalRunNumber = mock.Mock(return_value="12300")
+        self.instance.fetchWorkspace = mock.Mock(return_value={"result": True, "loader": "LoadNexus", "workspace": "w"})
+        self.instance.fetchGroceryList([item])
+        self.instance._lookupDiffcalRunNumber.assert_called_once_with(
+            self.runNumber1, item.useLiteMode, item.state, self.version
+        )
+        diffcalItem = item.model_copy(update={"runNumber": "12300"})
+        self.instance.fetchWorkspace.assert_called_once_with(
+            self.instance._createDiffCalOutputWorkspaceFilename(diffcalItem),
+            self.instance._createDiffCalOutputWorkspaceName(diffcalItem),
+            loader="LoadNexus",
+        )
 
     def test_clearADS(self):
         rawWsName = self.instance._createRawNeutronWorkspaceName(0, "a")
@@ -1940,73 +1460,6 @@ class TestGroceryService(unittest.TestCase):
         actual = self.instance.getResidentWorkspaces(excludeCache=True)
         assert actual == expected
 
-    def test__lookupDiffCalWorkspaceNames_no_record(self):
-        runNumber = 123
-        version = 1
-        mockIndexer = mock.Mock()
-        mockIndexer.readRecord = mock.Mock(return_value=None)
-        mockDataService = mock.Mock()
-        mockDataService.calibrationIndexer = mock.Mock(return_value=mockIndexer)
-        self.instance.dataService = mockDataService
-
-        with pytest.raises(RuntimeError, match=r".*Could not find calibration record*"):
-            self.instance._lookupDiffCalWorkspaceNames(runNumber, True, "stateId", version)
-
-    def test__lookupDiffCalWorkspaceNames_nonInt_version(self):
-        runNumber = 123
-        version = "v1"
-        mockRecord = mock.Mock()
-        mockRecord.version = 1
-        mockRecord.workspaces = {
-            WorkspaceType.DIFFCAL_TABLE: ["diffcal_table"],
-            WorkspaceType.DIFFCAL_MASK: ["diffcal_mask"],
-        }
-        mockIndexer = mock.Mock()
-        mockIndexer.latestApplicableVersion = mock.Mock(return_value=1)
-        mockIndexer.readRecord = mock.Mock(return_value=mockRecord)
-        mockDataService = mock.Mock()
-        mockDataService.calibrationIndexer = mock.Mock(return_value=mockIndexer)
-        self.instance.dataService = mockDataService
-
-        self.instance._lookupDiffCalWorkspaceNames(runNumber, True, "stateId", version)
-
-        mockIndexer.latestApplicableVersion.assert_called_once_with(runNumber)
-
-    def test__lookupDiffCalWorkspaceNames_missing_table_workspace_in_record(self):
-        runNumber = 123
-        version = "v1"
-        mockRecord = mock.Mock()
-        mockRecord.version = 1
-        mockRecord.workspaces = {"does_not_exist": ["diffcal_table"], WorkspaceType.DIFFCAL_MASK: ["diffcal_mask"]}
-        mockIndexer = mock.Mock()
-        mockIndexer.readRecord = mock.Mock(return_value=mockRecord)
-        mockDataService = mock.Mock()
-        mockDataService.calibrationIndexer = mock.Mock(return_value=mockIndexer)
-        self.instance.dataService = mockDataService
-
-        with pytest.raises(RuntimeError, match=r".*Could not find any table workspaces in calibration record*"):
-            self.instance._lookupDiffCalWorkspaceNames(runNumber, True, "stateId", version)
-
-    def test__lookupDiffCalWorkspaceNames_missing_mask_workspace_in_record(self):
-        # In a calibration record, the mask workspace is optional.
-
-        runNumber = 123
-        version = "v1"
-        mockRecord = mock.Mock()
-        mockRecord.version = 1
-        mockRecord.workspaces = {WorkspaceType.DIFFCAL_TABLE: ["diffcal_table"], "does_not_exist": ["lah_dee_dah"]}
-        mockIndexer = mock.Mock()
-        mockIndexer.readRecord = mock.Mock(return_value=mockRecord)
-        mockDataService = mock.Mock()
-        mockDataService.calibrationIndexer = mock.Mock(return_value=mockIndexer)
-        self.instance.dataService = mockDataService
-
-        tableWorkspaceName, maskWorkspaceName = self.instance._lookupDiffCalWorkspaceNames(
-            runNumber, True, "stateId", version
-        )
-        assert tableWorkspaceName == mockRecord.workspaces[WorkspaceType.DIFFCAL_TABLE][0]
-        assert maskWorkspaceName is None
-
     def test_checkPixelMask(self):
         # raises an error if workspace not in ADS
         nonexistent = mtd.unique_name(prefix="_mask_check_")
@@ -2039,22 +1492,6 @@ class TestGroceryService(unittest.TestCase):
         assert mtd[nonemptymask].getNumberMasked() != 0
         assert self.instance.checkPixelMask(nonemptymask)
 
-    def test_fetchDiffCalForSample_altPath(self):
-        item = GroceryListItem(
-            workspaceType="diffcal_table",
-            diffCalFilePath=Path("some/path/to/diffcal_table.h5"),
-            state="stateId",
-            useLiteMode=True,
-            diffCalVersion=0,
-        )
-        with mock.patch.object(
-            self.instance,
-            "_loadCalibrationFile",
-        ):
-            tableName, maskName = self.instance.fetchDiffCalForSample(item)
-            assert tableName == "diffcal_table"
-            assert maskName == "diffcal_table_mask"
-
     def test_processNeutronDataCopy(self):
         # confirm that appropriate algorthims are applied to the workspace
         testCalibrationData = DAOFactory.calibrationParameters()
@@ -2066,7 +1503,7 @@ class TestGroceryService(unittest.TestCase):
             instance.mantidSnapper = mock.Mock()
             instance.dataService = mock.Mock()
             instance.dataService.generateInstrumentState = mock.Mock(return_value=DAOFactory.default_instrument_state)
-            instance.fetchDiffCalForSample = mock.Mock(return_value=("diffcal_table", "diffcal_mask"))
+            instance.fetchDiffCalTable = mock.Mock(return_value="diffcal_table")
 
             item = GroceryListItem(
                 workspaceType="neutron", runNumber="123", useLiteMode=True, loader="", diffCalVersion="3"

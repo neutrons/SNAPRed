@@ -56,6 +56,7 @@ from snapred.backend.dao.state.CalibrantSample.Geometry import Geometry
 from snapred.backend.dao.state.CalibrantSample.Material import Material
 from snapred.backend.dao.state.FocusGroup import FocusGroup
 from snapred.backend.dao.StateConfig import StateConfig
+from snapred.backend.data.GroceryService import GroceryService
 from snapred.backend.data.LocalDataService import LocalDataService
 from snapred.backend.error.ContinueWarning import ContinueWarning
 from snapred.backend.recipe.algorithm.MantidSnapper import MantidSnapper
@@ -246,10 +247,11 @@ class TestCalibrationServiceMethods(unittest.TestCase):
         createCompatibleMask(self.sampleMaskWS, self.sampleWS)
         self.localDataService = LocalDataService()
         self.instance = CalibrationService()
-        # it is necessary to coordinate these to all point to the same data service for redirect to work
+        # it is necessary to coordinate these to all point to the same data service for redirect to work:
+        #   the grocery service is built with it, so that its data sources use it too.
         self.instance.dataExportService.dataService = self.localDataService
         self.instance.dataFactoryService.lookupService = self.localDataService
-        self.instance.groceryService.dataService = self.localDataService
+        self.instance.groceryService = GroceryService(dataService=self.localDataService)
         self.instance.groceryService.mantidSnapper = MantidSnapper(None, __name__)
         self.outputNameFormat = "{}_calibration_reduction_result"
         # Mock the _calculatePixelGroupingParameters method to return a predefined value
@@ -504,14 +506,9 @@ class TestCalibrationServiceMethods(unittest.TestCase):
 
             # Under a mocked calibration data path, create fake "persistent" workspace files
             self.instance.dataFactoryService.getCalibrationDataPath = mock.Mock(return_value=tmpDir)
-            self.instance.groceryService.dataService.readCalibrationRecord = mock.Mock()
-            self.instance.groceryService.fetchCalibrationWorkspaces = mock.Mock()
-            self.instance.groceryService.createDiffCalTableWorkspaceName = mock.Mock()
             self.instance.groceryService.fetchGroceryDict = mock.Mock()
             self.create_fake_diffcal_files(Path(tmpDir), calibRecord.workspaces, calibRecord.version)
 
-            self.instance.groceryService._getCalibrationDataPath = mock.Mock(return_value=tmpDir)
-            self.instance.groceryService._fetchInstrumentDonor = mock.Mock(return_value=self.sampleWS)
             mockRequest = CalibrationLoadAssessmentRequest(
                 runId=calibRecord.runNumber,
                 useLiteMode=calibRecord.useLiteMode,
@@ -555,7 +552,7 @@ class TestCalibrationServiceMethods(unittest.TestCase):
                 version=version,
                 checkExistent=False,
             )
-            self.instance.groceryService._fetchInstrumentDonor = mock.Mock(return_value=self.sampleWS)
+            self.instance.groceryService.instrumentDonors.fetch = mock.Mock(return_value=self.sampleWS)
             self.instance.groceryService._validateWorkspaceInstrument = mock.Mock(return_value=True)
 
             with Config_override("instrument.lite.pixelResolution", 16):
@@ -598,7 +595,7 @@ class TestCalibrationServiceMethods(unittest.TestCase):
                 version=version,
                 checkExistent=False,
             )
-            self.instance.groceryService._fetchInstrumentDonor = mock.Mock(return_value=self.sampleWS)
+            self.instance.groceryService.instrumentDonors.fetch = mock.Mock(return_value=self.sampleWS)
             self.instance.groceryService._validateWorkspaceInstrument = mock.Mock(return_value=True)
 
             with Config_override("instrument.lite.pixelResolution", 16):
