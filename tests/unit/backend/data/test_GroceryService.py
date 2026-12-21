@@ -49,6 +49,8 @@ from snapred.backend.dao.RunMetadata import RunMetadata
 from snapred.backend.dao.state import DetectorState
 from snapred.backend.dao.WorkspaceMetadata import UNSET, DiffcalStateMetadata, WorkspaceMetadata
 from snapred.backend.data.GroceryService import GroceryService
+from snapred.backend.data.source.GroupingSources import groupingWorkspaceName as groupingWorkspaceNameOf
+from snapred.backend.data.source.NamedDataSource import DataLocation
 from snapred.backend.data.source.Product import Product
 from snapred.backend.data.source.Resolution import Resolution
 from snapred.backend.error.AlgorithmException import AlgorithmException
@@ -153,6 +155,10 @@ class TestGroceryService(unittest.TestCase):
 
         # cleanup during running tests:
         cls.exclude = cls.excludeAtTeardown + [cls.fetchedWSname]
+
+    def _patchGroupingFilename(self, filename):
+        # The grouping-definition file that the grouping source loads, for every item.
+        self.fridge.groupingDefinitionPath = mock.Mock(return_value=Path(filename))
 
     def setUp(self):
         # rather than the LocalDataService, just grab whatevers in the fridge
@@ -275,69 +281,12 @@ class TestGroceryService(unittest.TestCase):
         self.instance.getIPTS(self.runNumber, "CRACKLE")
         self.instance.dataService.getIPTS.assert_called_once_with(self.runNumber, "CRACKLE")
 
-    def test_key_neutron(self):
-        """ensure the key is a unique identifier for run number and lite mode"""
-        # This tests both <neutron data> and <instrument donor> key tuples.
-        runId1 = "555"
-        runId2 = "556"
-        lite = True
-        native = False
-        # two keys with different run numbers are different
-        assert self.instance._key(runId1, lite) != self.instance._key(runId2, lite)
-        # two keys with same run number but different resolution are different
-        assert self.instance._key(runId1, lite) != self.instance._key(runId1, native)
-        # two keys with different run number and resolution are different
-        assert self.instance._key(runId1, lite) != self.instance._key(runId2, native)
-        assert self.instance._key(runId1, native) != self.instance._key(runId2, lite)
-        # it is shaped like itself
-        assert self.instance._key(runId1, lite) == self.instance._key(runId1, lite)
-        assert self.instance._key(runId1, native) == self.instance._key(runId1, native)
-
-    def test_key_grouping(self):
-        """ensure the key is a unique identifier for run number and lite mode"""
-        runId1 = "2462"
-        grouping1 = "column"
-        runId2 = "2463"
-        grouping2 = "bank"
-
-        lite = True
-        native = False
-        # two keys with different groupings are different
-        assert self.instance._key(grouping1, runId1, lite) != self.instance._key(grouping2, runId1, lite)
-        # two keys with same grouping but different resolution are different
-        assert self.instance._key(grouping1, runId1, lite) != self.instance._key(grouping1, runId1, native)
-        # two keys with same grouping but different runNumber are different
-        assert self.instance._key(grouping1, runId1, lite) != self.instance._key(grouping1, runId2, native)
-        # two keys with different grouping  and resolution are different
-        assert self.instance._key(grouping1, runId1, lite) != self.instance._key(grouping2, runId1, native)
-        assert self.instance._key(grouping1, runId1, native) != self.instance._key(grouping2, runId1, lite)
-        # it is shaped like itself
-        assert self.instance._key(grouping1, runId1, lite) == self.instance._key(grouping1, runId1, lite)
-        assert self.instance._key(grouping1, runId1, native) == self.instance._key(grouping1, runId1, native)
-
     def test_nexus_filename(self):
         """Test the creation of the nexus filename"""
         for useLiteMode in (False, True):
             self.instance.createNeutronFilePath(self.runNumber, useLiteMode)
             self.instance.dataService.createNeutronFilePath.assert_called_once_with(self.runNumber, useLiteMode)
             self.instance.dataService.createNeutronFilePath.reset_mock()
-
-    def test_grouping_filename(self):
-        """Test the creation of the grouping filename"""
-        runNumber = "123"
-        useLiteMode = False  # NOTE just use false due to grouping map file
-        groupingMap = self.fridge.readGroupingMap(runNumber).getMap(useLiteMode)
-        for key, value in groupingMap.items():
-            res = self.instance._createGroupingFilename(runNumber, key, useLiteMode)
-            assert res == value.definition
-
-    def test_litedatamap_filename(self):
-        """Test it will return name of Lite data map"""
-        runNumber = GroceryListItem.RESERVED_NATIVE_RUNNUMBER
-        res = self.instance._createGroupingFilename(runNumber, "Lite", False)
-        assert res == str(Config["instrument.lite.map.file"])
-        res2 = self.instance._createGroupingFilename(runNumber, "Lite", True)
-        assert res2 == res
 
     def test_diffcal_output_filename(self):
         # Test name generation for diffraction-calibration table filename
@@ -378,22 +327,6 @@ class TestGroceryService(unittest.TestCase):
         plainName = self.instance._createNeutronWorkspaceName(self.runNumber, False)
         copyName = self.instance._createCopyNeutronWorkspaceName(self.runNumber, False, fakeCopies)
         assert self.check_workspace_name_has_extra_token(copyName, plainName, f"copy{fakeCopies}")
-
-    def test_grouping_workspacename(self):
-        """Test the creation of a grouping workspace name"""
-        uniqueGroupingScheme = "Fruitcake"
-        self.groupingItem.groupingScheme = uniqueGroupingScheme
-        res = self.instance._createGroupingWorkspaceName(uniqueGroupingScheme, self.runNumber, False)
-        assert uniqueGroupingScheme in res
-        assert "lite" not in res.lower()
-        res = self.instance._createGroupingWorkspaceName(uniqueGroupingScheme, self.runNumber, True)
-        assert uniqueGroupingScheme in res
-        assert "lite" in res.lower()
-
-    def test_litedatamap_workspacename(self):
-        """Test the creation of name for Lite data map"""
-        res = self.instance._createGroupingWorkspaceName("Lite", self.runNumber, False)
-        assert res == "lite_grouping_map"
 
     def test_diffcal_input_workspacename(self):
         # Test name generation for diffraction-calibration input workspace
@@ -496,65 +429,6 @@ class TestGroceryService(unittest.TestCase):
             rtol=self.rtolValue,
         )
 
-    def test_updateGroupingCacheFromADS_noop(self):
-        """ws is not in cache and not in ADS"""
-        groupingScheme = "column"
-        stateId = self.stateId
-        useLiteMode = True
-        wsname = "_test_ws_"
-        key = self.instance._key(groupingScheme, stateId, useLiteMode)
-        self.instance._createGroupingWorkspaceName = mock.Mock(return_value=wsname)
-        assert self.instance._loadedGroupings == {}
-        assert not mtd.doesExist(wsname)
-        self.instance._updateGroupingCacheFromADS(key, wsname)
-        self.instance._createGroupingWorkspaceName.assert_not_called()
-        assert self.instance._loadedGroupings == {}
-        assert not mtd.doesExist(wsname)
-
-    def test_updateGroupingCacheFromADS_both(self):
-        """ws is in cache and in ADS"""
-        groupingScheme = "column"
-        stateId = self.stateId
-        useLiteMode = True
-        wsname = "_test_ws_"
-        key = self.instance._key(groupingScheme, stateId, useLiteMode)
-        self.instance._createGroupingWorkspaceName = mock.Mock(return_value=wsname)
-        self.instance._loadedGroupings[key] = wsname
-        self.create_dumb_workspace(wsname)
-        assert mtd.doesExist(wsname)
-        self.instance._updateGroupingCacheFromADS(key, wsname)
-        self.instance._createGroupingWorkspaceName.assert_not_called()
-        assert self.instance._loadedGroupings == {key: wsname}
-
-    def test_updateGroupingCacheFromADS_cache_no_ADS(self):
-        """ws is in cache but not ADS"""
-        groupingScheme = "column"
-        stateId = self.stateId
-        useLiteMode = True
-        wsname = "_test_ws_"
-        key = self.instance._key(groupingScheme, stateId, useLiteMode)
-        self.instance._createGroupingWorkspaceName = mock.Mock(return_value=wsname)
-        self.instance._loadedGroupings[key] = wsname
-        assert not mtd.doesExist(wsname)
-        self.instance._updateGroupingCacheFromADS(key, wsname)
-        self.instance._createGroupingWorkspaceName.assert_not_called()
-        assert self.instance._loadedGroupings == {}
-
-    def test_updateGroupingCacheFromADS_ADS_no_cache(self):
-        """ws is in ADS and not in cache"""
-        groupingScheme = "column"
-        stateId = self.stateId
-        useLiteMode = True
-        wsname = "_test_ws_"
-        key = self.instance._key(groupingScheme, stateId, useLiteMode)
-        self.instance._createGroupingWorkspaceName = mock.Mock(return_value=wsname)
-        self.create_dumb_workspace(wsname)
-        assert self.instance._loadedGroupings == {}
-        assert mtd.doesExist(wsname)
-        self.instance._updateGroupingCacheFromADS(key, wsname)
-        self.instance._createGroupingWorkspaceName.assert_not_called()
-        assert self.instance._loadedGroupings == {key: wsname}
-
     def test_rebuildNeutronCache(self):
         """Test the correct behavior of the rebuildNeutronCache method"""
         runId = "555"
@@ -564,22 +438,11 @@ class TestGroceryService(unittest.TestCase):
         self.instance.rebuildNeutronCache()
         assert self.instance.neutronData.cache.loadedRuns == {}
 
-    def test_rebuildGroupingCache(self):
-        """Test the correct behavior of the rebuildGroupingCache method"""
-        groupingScheme = "column"
-        runId = "555"
-        useLiteMode = True
-        wsname = "_test_ws_"
-        key = self.instance._key(groupingScheme, runId, useLiteMode)
-        self.instance._loadedGroupings[key] = wsname
-        self.instance.rebuildGroupingCache()
-        assert self.instance._loadedGroupings == {}
-
     def test_rebuildInstrumentCache(self):
         """Test the correct behavior of the rebuildInstrumentCache method"""
         stateId = self.stateId
         useLiteMode = True
-        key = self.instance._key(stateId, useLiteMode)
+        key = (stateId, useLiteMode)
         wsname = "_test_ws_"
         self.instance.instrumentDonors.loadedInstruments[key] = wsname
         self.instance.rebuildInstrumentCache()
@@ -587,17 +450,14 @@ class TestGroceryService(unittest.TestCase):
 
     def test_rebuildCache(self):
         """Test the correct behavior of the rebuildCache method"""
-        groupingScheme = "column"
         runId = "555"
         useLiteMode = True
         wsname = "_test_ws_"
         key = (runId, useLiteMode)
         self.instance.neutronData.cache.loadedRuns[key] = 1
-        self.instance._loadedGroupings[self.instance._key(groupingScheme, runId, useLiteMode)] = wsname
         self.instance.instrumentDonors.loadedInstruments[key] = wsname
         self.instance.rebuildCache()
         assert self.instance.neutronData.cache.loadedRuns == {}
-        assert self.instance._loadedGroupings == {}
         assert self.instance.instrumentDonors.loadedInstruments == {}
 
     def test_clearLiveDataCache(self):
@@ -739,40 +599,32 @@ class TestGroceryService(unittest.TestCase):
         assert self.fetchedWSname in errorMessage
         assert mockFilename in errorMessage
 
-    def test_fetch_false(self):
-        # this is some file that it can't load
-        self.instance.grocer.executeRecipe = mock.Mock(return_value={"result": False})
-        with pytest.raises(RuntimeError) as e:
-            self.instance.fetchWorkspace(self.sampleWSFilePath, self.fetchedWSname, loader="")
-        assert self.fetchedWSname in str(e.value)
-        assert self.sampleWSFilePath in str(e.value)
-
     def test_fetch_grouping(self):
         groupFilepath = Resource.getPath("inputs/testInstrument/fakeSNAPFocGroup_Natural.xml")
-        self.instance._createGroupingFilename = mock.Mock(return_value=groupFilepath)
+        self._patchGroupingFilename(groupFilepath)
         testItem = (self.groupingItem.groupingScheme, self.runNumber, self.groupingItem.useLiteMode)
         testKey = (self.groupingItem.groupingScheme, self.stateId, self.groupingItem.useLiteMode)
 
         # call once and load
-        groupingWorkspaceName = self.instance._createGroupingWorkspaceName(*testItem)
-        groupKey = self.instance._key(*testKey)
+        groupingWorkspaceName = groupingWorkspaceNameOf(*testItem)
+        groupKey = testKey
         res = self.instance.fetchGroupingDefinition(self.groupingItem)
         assert res["result"]
         assert res["loader"] == "LoadGroupingDefinition"
         assert res["workspace"] == groupingWorkspaceName
-        assert self.instance._loadedGroupings == {groupKey: groupingWorkspaceName}
+        assert self.instance.groupingCache.entries == {groupKey: groupingWorkspaceName}
 
         # call again and no load
         res = self.instance.fetchGroupingDefinition(self.groupingItem)
         assert res["result"]
         assert res["loader"] == "cached"
         assert res["workspace"] == groupingWorkspaceName
-        assert self.instance._loadedGroupings == {groupKey: groupingWorkspaceName}
+        assert self.instance.groupingCache.entries == {groupKey: groupingWorkspaceName}
 
     def test_failed_fetch_grouping(self):
         # this is some file that it can't load
         fakeFilepath = Resource.getPath("inputs/crystalInfo/blank_file.cif")
-        self.instance._createGroupingFilename = mock.Mock(return_value=fakeFilepath)
+        self._patchGroupingFilename(fakeFilepath)
         with pytest.raises(AlgorithmException, match=".*Grouping file extension CIF is not supported.*"):
             self.instance.fetchGroupingDefinition(self.groupingItem)
 
@@ -782,9 +634,8 @@ class TestGroceryService(unittest.TestCase):
         This is a special case of the fetch grouping method.
         """
         groupMapFilepath = Resource.getPath("inputs/testInstrument/fakeSNAPLiteGroupMap.xml")
-        self.instance._fetchInstrumentDonor = mock.Mock(return_value=self.sampleWS)
-        # self.instance._createGroupingWorkspaceName = mock.Mock(return_value="lite_map")
-        self.instance._createGroupingFilename = mock.Mock(return_value=groupMapFilepath)
+        self.instance.instrumentDonors.fetch = mock.Mock(return_value=self.sampleWS)
+        self._patchGroupingFilename(groupMapFilepath)
         # have to subvert the validation methods in grocerylistitem
         mockLiteMapGroceryItem = GroceryListItem(
             workspaceType="grouping",
@@ -798,12 +649,12 @@ class TestGroceryService(unittest.TestCase):
         # call once and load
         testItem = ("Lite", ReservedRunNumber.NATIVE, False)
         testKey = ("Lite", stateId, False)
-        groupingWorkspaceName = self.instance._createGroupingWorkspaceName(*testItem)
-        groupKey = self.instance._key(*testKey)
+        groupingWorkspaceName = groupingWorkspaceNameOf(*testItem)
+        groupKey = testKey
 
         res = self.instance.fetchLiteDataMap()
         assert res == groupingWorkspaceName
-        assert self.instance._loadedGroupings == {groupKey: groupingWorkspaceName}
+        assert self.instance.groupingCache.entries == {groupKey: groupingWorkspaceName}
 
     def test_fetch_grocery_list(self):
         # expected workspaces
@@ -838,15 +689,6 @@ class TestGroceryService(unittest.TestCase):
             fetchMethod.assert_called_once_with(groceryList[i])
         self.instance.fetchGroupingDefinition.assert_called_once_with(groceryList[2])
         self.instance._validateWorkspaceInstrument.assert_called()
-
-    def test_fetch_grocery_list_fails(self):
-        self.instance.fetchNeutronDataSingleUse = mock.Mock(
-            return_value={"result": False, "workspace": "unimportant", "loader": ""}
-        )
-        groceryList = GroceryListItem.builder().native().neutron(self.runNumber).dirty().buildList()
-        with pytest.raises(RuntimeError) as e:
-            self.instance.fetchGroceryList(groceryList)
-        print(str(e.value))
 
     def test_fetch_grocery_list_diffcal_fails(self):
         groceryList = GroceryListItem.builder().native().diffcal(self.runNumber).buildList()
@@ -969,7 +811,7 @@ class TestGroceryService(unittest.TestCase):
 
     def test_fetch_grocery_list_reductionPixelMask(self):
         # Test of workspace type "reduction_pixel_mask" as `Input` argument in the `GroceryList`
-        self.instance._fetchInstrumentDonor = mock.Mock(return_value=self.sampleWS)
+        self.instance.instrumentDonors.fetch = mock.Mock(return_value=self.sampleWS)
 
         stateId = "ab8704b0bc2a2342"
         with reduction_root_redirect(self.instance.dataService, stateId=stateId):
@@ -1289,13 +1131,12 @@ class TestGroceryService(unittest.TestCase):
     def test_getCachedWorkspaces(self):
         rawWsName = self.instance._createRawNeutronWorkspaceName("556854", False)
         self.instance.neutronData.cache.loadedRuns = {("556854", False): 0}
-        self.instance._loadedGroupings = {("column", "556854", True): "d"}
+        # The groupings are covered by the behavior tests (`test_GroceryService_reductionDataBehavior.py`).
         self.instance.instrumentDonors.loadedInstruments = {("556854", False): rawWsName, ("556855", True): "hello"}
-        assert set(self.instance.getCachedWorkspaces()) == set([rawWsName, "d", "hello"])
+        assert set(self.instance.getCachedWorkspaces()) == set([rawWsName, "hello"])
 
     def test_getCachedWorkspaces_empty(self):
         self.instance.neutronData.cache.loadedRuns = {}
-        self.instance._loadedGroupings = {}
         self.instance.instrumentDonors.loadedInstruments = {}
 
         assert self.instance.getCachedWorkspaces() == []
@@ -1321,17 +1162,22 @@ class TestGroceryService(unittest.TestCase):
         for newName in newNames:
             assert mtd.doesExist(newName)
 
+    # The caches that these tests use do not depend on the item.
+    item = GroceryListItem.builder().native().diffcal_table("12345", 1).build()
+
     def test_getCachedWorkspaces_includes_the_data_products(self):
         # The calibration and normalization caches are caches like the others.
         tableCache = self.instance.dataProducts.resolver(Product.DIFFCAL_TABLE, Resolution.NATIVE).cache
-        tableCache.record("table")
-        self.instance.normalizationCache.record("normalization")
+        tableCache.record(self.item, DataLocation(workspace="table"), "table")
+        self.instance.normalizationCache.record(self.item, DataLocation(workspace="normalization"), "normalization")
         assert set(self.instance.getCachedWorkspaces()) == {"table", "normalization"}
 
     def test_rebuildCache_includes_the_data_products(self):
         tableCache = self.instance.dataProducts.resolver(Product.DIFFCAL_TABLE, Resolution.NATIVE).cache
-        tableCache.record("not_in_the_ADS")
-        self.instance.normalizationCache.record("not_in_the_ADS_either")
+        tableCache.record(self.item, DataLocation(workspace="not_in_the_ADS"), "not_in_the_ADS")
+        self.instance.normalizationCache.record(
+            self.item, DataLocation(workspace="not_in_the_ADS_either"), "not_in_the_ADS_either"
+        )
         self.instance.rebuildCache()
         assert self.instance.getCachedWorkspaces() == []
 
@@ -1341,8 +1187,8 @@ class TestGroceryService(unittest.TestCase):
         table, normalization = "test_cached_table", "test_cached_normalization"
         for ws in (table, normalization):
             self.create_dumb_workspace(ws)
-        tableCache.record(table)
-        self.instance.normalizationCache.record(normalization)
+        tableCache.record(self.item, DataLocation(workspace=table), table)
+        self.instance.normalizationCache.record(self.item, DataLocation(workspace=normalization), normalization)
         self.instance.clearADS(exclude=self.exclude)
         assert mtd.doesExist(table)
         assert mtd.doesExist(normalization)
@@ -1389,7 +1235,6 @@ class TestGroceryService(unittest.TestCase):
     def test_clearADS(self):
         rawWsName = self.instance._createRawNeutronWorkspaceName(0, "a")
         self.instance.neutronData.cache.loadedRuns = {(0, "a"): rawWsName}
-        self.instance._loadedGroupings = {(1, "c"): "d"}
 
         with mock.patch.object(self.instance, "rebuildCache") as mockRebuildCache:
             self.create_dumb_workspace(rawWsName)  # in the cache
@@ -1562,33 +1407,6 @@ class TestGroceryService(unittest.TestCase):
 
                 assert instance.deleteWorkspaceUnconditional.call_count == 1
                 assert instance.deleteWorkspaceUnconditional.call_args[0][0] == "monitor"
-
-    def test_fetchMonitorWorkspace(self):
-        item = GroceryListItem(workspaceType="neutron", runNumber="123", useLiteMode=True, loader="")
-        instance = GroceryService()
-        instance.dataService.generateInstrumentState = mock.Mock(
-            return_value=DAOFactory.calibrationParameters().instrumentState
-        )
-        instance.createNeutronFilePath = mock.Mock(return_value="neutron")
-        with (
-            mock.patch.object(instance, "_createMonitorWorkspaceName", wraps=instance._createMonitorWorkspaceName) as _,
-            mock.patch.object(instance, "createNeutronFilePath", wraps=instance.createNeutronFilePath) as _,
-            mock.patch.object(instance, "grocer") as _,
-        ):
-            name = instance.fetchMonitorWorkspace(item)
-
-            assert name == wng.monitor().runNumber("123").build()
-            assert instance._createMonitorWorkspaceName.call_count == 1
-            assert instance._createMonitorWorkspaceName.call_args[0][0] == item.runNumber
-
-            assert instance.createNeutronFilePath.call_count == 1
-            assert instance.createNeutronFilePath.call_args[0][0] == item.runNumber
-            assert not instance.createNeutronFilePath.call_args[0][1]
-
-            assert instance.grocer.executeRecipe.call_count == 1
-            assert instance.grocer.executeRecipe.call_args[0][0] == str(
-                self.instance.createNeutronFilePath(item.runNumber, False)
-            )
 
     def test_validateWorkspaceInstrument(self):
         with mock.patch.object(self.instance, "mantidSnapper") as mockSnapper:

@@ -1,5 +1,6 @@
 from typing import Dict, List, Tuple
 
+from snapred.backend.dao.ingredients import GroceryListItem
 from snapred.backend.dao.state import DetectorState
 from snapred.backend.data.source.NeutronDataCache import NeutronDataCache
 from snapred.backend.data.source.WorkspaceOperations import WorkspaceOperations
@@ -59,6 +60,15 @@ class InstrumentDonors:
 
     def cachedWorkspaces(self) -> List[WorkspaceName]:
         return list(self.loadedInstruments.values())
+
+    def instrumentFor(self, item: GroceryListItem) -> Tuple[str, str]:
+        """
+        The instrument of data loaded for an item, as the loader's instrument property and its value: the item's
+        own instrument, if it has one, otherwise an instrument donor in the instrument state of its run.
+        """
+        if item.instrumentPropertySource:
+            return item.instrumentPropertySource, item.instrumentSource
+        return "InstrumentDonor", self.fetch(item.runNumber, item.useLiteMode)
 
     def fetch(self, runNumber: str, useLiteMode: bool) -> WorkspaceName:
         """

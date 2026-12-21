@@ -6,6 +6,7 @@ from util.Config_helpers import Config_override
 from util.dao import DAOFactory
 from util.instrument_helpers import getInstrumentLogDescriptors
 
+from snapred.backend.dao.ingredients.GroceryListItem import GroceryListItem
 from snapred.backend.data.source.InstrumentDonors import InstrumentDonors
 from snapred.backend.data.source.NeutronDataCache import NeutronDataCache
 from snapred.backend.data.source.WorkspaceOperations import WorkspaceOperations
@@ -32,6 +33,30 @@ def donors():
     ]:
         if mtd.doesExist(ws):
             DeleteWorkspace(ws)
+
+
+@pytest.mark.parametrize("useLiteMode", [False, True])
+def test_instrumentFor_a_donor(donors, useLiteMode):
+    donors.fetch = mock.Mock(return_value="donor")
+    item = GroceryListItem(
+        workspaceType="grouping", runNumber=RUN_NUMBER, useLiteMode=useLiteMode, groupingScheme="Column"
+    )
+    assert donors.instrumentFor(item) == ("InstrumentDonor", "donor")
+    donors.fetch.assert_called_once_with(RUN_NUMBER, useLiteMode)
+
+
+def test_instrumentFor_the_item_instrument(donors):
+    donors.fetch = mock.Mock()
+    item = GroceryListItem(
+        workspaceType="grouping",
+        runNumber=RUN_NUMBER,
+        useLiteMode=False,
+        groupingScheme="Column",
+        instrumentPropertySource="InstrumentFilename",
+        instrumentSource="/instrument.xml",
+    )
+    assert donors.instrumentFor(item) == ("InstrumentFilename", "/instrument.xml")
+    donors.fetch.assert_not_called()
 
 
 def test_cached_neutron_data_is_the_donor(donors):
