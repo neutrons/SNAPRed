@@ -43,6 +43,7 @@ from snapred.backend.dao.state.CalibrantSample import CalibrantSample
 from snapred.backend.data.Indexer import Indexer, IndexerType
 from snapred.backend.data.NexusHDF5Metadata import NexusHDF5Metadata as n5m
 from snapred.backend.data.source.NeutronDataRegistrations import NeutronDataRegistrations
+from snapred.backend.error.MissingStateIdError import MissingStateIdError
 from snapred.backend.error.RecoverableException import RecoverableException
 from snapred.backend.error.StateValidationException import StateValidationException
 from snapred.backend.log.logger import snapredLogger
@@ -332,7 +333,9 @@ class LocalDataService:
             metadata = self.readRunMetadata(runId)
             detectorState = metadata.detectorState
             SHA = metadata.stateId
-        return (SHA.hex if SHA is not None else ""), detectorState
+            if SHA is None:
+                raise MissingStateIdError(runId)
+        return SHA.hex, detectorState
 
     def findCompatibleStates(self, runId: str, useLiteMode: bool) -> List[str]:
         # 1. collect list of all existing states
@@ -473,6 +476,8 @@ class LocalDataService:
         return root / wnvf.pathTimestamp(timestamp)
 
     def constructCalibrationStateRoot(self, stateId) -> Path:
+        if not str(stateId):
+            raise MissingStateIdError()
         return Path(Config["instrument.calibration.powder.home"], str(stateId))
 
     def _getLiteModeString(self, useLiteMode: bool) -> str:
@@ -507,6 +512,8 @@ class LocalDataService:
         # Only generate the stateId, if we've successfully gotten this far.
         # (In live-data case, there may be no 'IPTS' directory at all.)
         stateId, _ = self.generateStateId(runNumber)
+        if not str(stateId):
+            raise MissingStateIdError(runNumber)
         return reductionHome / stateId
 
     @validate_call
@@ -1299,6 +1306,8 @@ class LocalDataService:
             stateID, _ = self.generateStateId(runId)
             calibrationStatePath: Path = self.constructCalibrationStateRoot(stateID)
             return calibrationStatePath.exists()
+        # `MissingStateIdError` is a `ValueError`, and propagates: a run without a state id
+        #   fails here, and never falls back to the default grouping map.
         except (FileNotFoundError, RuntimeError):
             return False
 
