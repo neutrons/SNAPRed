@@ -6,6 +6,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from glob import glob
 from pathlib import Path
 from typing import Any, Dict, List, TypeVar
@@ -129,6 +130,7 @@ class _Config:
     _logger = logging.getLogger(__name__ + ".Config")
     _propertyChangeWarnings: Dict[str, str] = {}
     _defaultEnv: str = "application.yml"
+    _testUserApplicationDataHome: tempfile.TemporaryDirectory | None = None
 
     def __init__(self):
         self._propertyChangeWarnings = {
@@ -217,9 +219,7 @@ class _Config:
         if not isTestEnv():
             self._config["user"]["application"]["data"]["home"] = str(Path.home() / ".snapred")
         else:
-            self._config["user"]["application"]["data"]["home"] = str(
-                Path(self._config["module"]["root"]) / "data" / "snapred-data" / "user.application.data.home"
-            )
+            self._config["user"]["application"]["data"]["home"] = self._testUserApplicationDataHomePath()
         # ---------- end: internal values: -----------------------------
 
         watchedProperties = {}
@@ -240,6 +240,13 @@ class _Config:
             self._logger.info("No environment config specified, using default")
         self.warnSensitiveProperties(watchedProperties)
         self.persistBackup()
+
+    def _testUserApplicationDataHomePath(self) -> str:
+        # Tests write the user application data (the config backup, and the timing data) to a temporary
+        #   directory: one for each test process, which every reload keeps, and which is removed at exit.
+        if self._testUserApplicationDataHome is None:
+            self._testUserApplicationDataHome = tempfile.TemporaryDirectory(prefix="snapred-user-data-")
+        return self._testUserApplicationDataHome.name
 
     @property
     def userApplicationDataHome(self) -> Path:
