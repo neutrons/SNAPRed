@@ -71,6 +71,7 @@ from snapred.backend.dao.state.GroupingMap import GroupingMap
 from snapred.backend.data.Indexer import IndexerType
 from snapred.backend.data.LocalDataService import LocalDataService
 from snapred.backend.data.NexusHDF5Metadata import NexusHDF5Metadata as n5m
+from snapred.backend.error.MissingStateIdError import MissingStateIdError
 from snapred.backend.error.RecoverableException import RecoverableException
 from snapred.backend.error.StateValidationException import StateValidationException
 from snapred.backend.profiling.ProgressRecorder import _ProgressRecorder
@@ -1700,6 +1701,58 @@ def test_generateStateId_live_is_not_cached():
     assert service._cachedStateIdOf.cache_info().currsize == 0
 
 
+@pytest.mark.parametrize("runNumber", ["12345", ReservedRunNumber.LIVE])
+def test_generateStateId_missing_stateId(runNumber):
+    # A run whose logs lack state PVs has no state id: that is an error, which names the run.
+    service = LocalDataService()
+    service._cachedStateIdOf.cache_clear()
+    service.readRunMetadata = mock.Mock(
+        return_value=RunMetadata.model_construct(runNumber=runNumber, detectorState=None, stateId=None)
+    )
+    with pytest.raises(MissingStateIdError, match=f"Run '{runNumber}' has no state id") as excinfo:
+        service.generateStateId(runNumber)
+    assert excinfo.value.runNumber == runNumber
+
+
+def _serviceWithRegisteredLiveData(mockRegistrations):
+    # Live data without a run number, registered under `ReservedRunNumber.LIVE`, and with no state PVs in its logs.
+    mockRegistrations.return_value.lookup.return_value = "accumulation_ws"
+    service = LocalDataService()
+    service.mantidSnapper = mock.MagicMock()
+    service.mantidSnapper.mtd.__getitem__.return_value.getRun.return_value = Run()
+    service.readInstrumentConfig = mock.Mock(
+        return_value=mock.Mock(spec=InstrumentConfig, stateIdSchema=DetectorState.LEGACY_SCHEMA)
+    )
+    return service
+
+
+@mock.patch(ThisService + "NeutronDataRegistrations")
+def test_generateStateId_registered_live_without_state_PVs(mockRegistrations):
+    service = _serviceWithRegisteredLiveData(mockRegistrations)
+    with pytest.raises(MissingStateIdError, match=f"Run '{ReservedRunNumber.LIVE}' has no state id"):
+        service.generateStateId(ReservedRunNumber.LIVE)
+
+
+@mock.patch(ThisService + "NeutronDataRegistrations")
+def test_readGroupingMap_registered_live_without_state_PVs(mockRegistrations):
+    # The error propagates: the grouping map of a run without a state id is never the default map.
+    service = _serviceWithRegisteredLiveData(mockRegistrations)
+    service._readDefaultGroupingMap = mock.Mock()
+    with pytest.raises(MissingStateIdError):
+        service.readGroupingMap(ReservedRunNumber.LIVE)
+    service._readDefaultGroupingMap.assert_not_called()
+
+
+@mock.patch(ThisService + "NeutronDataRegistrations")
+def test_readStateConfig_registered_live_without_state_PVs(mockRegistrations):
+    # The error propagates before any state root is prepared.
+    service = _serviceWithRegisteredLiveData(mockRegistrations)
+    service._prepareStateRoot = mock.Mock()
+    with pytest.raises(MissingStateIdError):
+        service.readStateConfig(ReservedRunNumber.LIVE, True)
+    service._prepareStateRoot.assert_not_called()
+
+
 def test_generateStateId_reserved_runNumbers():
     instance = LocalDataService()
     for runNumber in ReservedRunNumber.unmodifiedInstrument():
@@ -1823,6 +1876,12 @@ def test_constructCalibrationStateRoot():
     assert ans.parts[-1] == fakeState
 
 
+def test_constructCalibrationStateRoot_empty_stateId():
+    localDataService = LocalDataService()
+    with pytest.raises(MissingStateIdError, match="empty state id"):
+        localDataService.constructCalibrationStateRoot("")
+
+
 def test_constructCalibrationStatePath():
     fakeState = "joobiewoobie"
     localDataService = LocalDataService()
@@ -1861,6 +1920,14 @@ def test_constructReductionStateRoot():
     assert isinstance(ans, Path)
     assert ans.parts[-1] == fakeState
     assert str(fakeIPTS) in ans.parts
+
+
+def test_constructReductionStateRoot_empty_stateId():
+    localDataService = LocalDataService()
+    localDataService.getIPTS = mock.Mock(return_value=Path("gumdrop"))
+    localDataService.generateStateId = mock.Mock(return_value=("", None))
+    with pytest.raises(MissingStateIdError, match="Run '12345' has no state id"):
+        localDataService._constructReductionStateRoot("12345")
 
 
 def test_constructReductionStateRoot_no_IPTS():
