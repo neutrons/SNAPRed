@@ -177,6 +177,11 @@ def calibration_home_from_mirror():
     LocalDataService().normalizationIndexer.cache_clear()
 
 
+def _removeIfEmpty(directory: Path):
+    if directory.exists() and not any(directory.iterdir()):
+        directory.rmdir()
+
+
 @pytest.fixture
 def reduction_home_from_mirror():
     # Test fixture to write reduction data to a temporary directory under `Config["instrument.reduction.home"]`.
@@ -190,18 +195,20 @@ def reduction_home_from_mirror():
 
     def _reduction_home_from_mirror(runNumber: str, prefix: Optional[Path] = None) -> Path:
         if prefix is None:
-            dataService = LocalDataService()
-            originalReductionHome = dataService._constructReductionStateRoot(runNumber)
+            # The reduction home of the run, with its 'IPTS' tag substituted.
+            originalReductionHome = LocalDataService()._constructReductionStateRoot(runNumber).parent
 
-            # WARNING: this 'mkdir' step will not be reversed at exit,
-            #   but that shouldn't matter very much.
+            # Directories created here are removed at exit, when they are empty.
+            missing = [p for p in [originalReductionHome, *originalReductionHome.parents] if not p.exists()]
             originalReductionHome.mkdir(parents=True, exist_ok=True)
+            for directory in reversed(missing):
+                _stack.callback(_removeIfEmpty, directory)
             prefix = originalReductionHome
 
             tmpReductionHome = Path(_stack.enter_context(tempfile.TemporaryDirectory(dir=prefix, suffix=os.sep)))
 
-            # Ensure that `_createReductionStateRoot` will return the temporary directory,
-            #   while still exercising it's IPTS-substitution functionality.
+            # `_constructReductionStateRoot` returns a state root inside the temporary directory,
+            #   while still exercising its IPTS-substitution functionality.
             _stack.enter_context(
                 Config_override(
                     "instrument.reduction.home", Config["instrument.reduction.home"] + os.sep + tmpReductionHome.name
